@@ -723,6 +723,9 @@ function App() {
             uppercase: options.uppercase || false,
             reveal: options.reveal || false,
             shadow: options.shadow || 0,
+            lowercase: options.lowercase || false,
+            bold: options.bold ?? true,
+            emphasis_color: options.emphasisColor || null,
             max_chars: options.maxChars ?? null,
             max_duration: options.maxDuration ?? null,
             // Chain from the clip's current server file (its video_url basename).
@@ -1290,7 +1293,8 @@ function App() {
         // Sent explicitly both ways: absent means off for raw API callers,
         // but the dashboard always states the user's choice.
         auto_hook: data.autoHook ? '1' : '0',
-        auto_hook_style: data.autoHook ? (data.autoHookStyle || 'pill') : null,
+        // null with a category = the category's own hook style.
+        auto_hook_style: data.autoHook ? (data.autoHookStyle || null) : null,
         // 'auto' is the server default, so only a deliberate choice travels.
         layouts: data.layout && data.layout !== 'auto' ? data.layout : null,
         // Set when the user took the quota wall's "clip the first N minutes"
@@ -1299,6 +1303,12 @@ function App() {
         // The stretch picked under the cost line (seconds); absent = whole video.
         source_start: data.sourceStart ?? null,
         source_end: data.sourceEnd ?? null,
+        // Content category and the caption look picked before generating.
+        category: data.category || null,
+        caption_preset: data.captionPreset || null,
+        // 100% = as designed (the category may size its look, e.g. gaming 85%).
+        caption_size: data.captionSize && data.captionSize !== 100 ? data.captionSize : null,
+        caption_position: data.captionPosition || null,
       };
 
       if (data.type === 'url') {

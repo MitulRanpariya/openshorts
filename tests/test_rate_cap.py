@@ -8,6 +8,13 @@ import ffmpeg_utils
 import remote_worker
 
 
+
+@pytest.fixture(autouse=True)
+def _no_finish_grade(monkeypatch):
+    """These tests pin the cut's own arguments; the ClipForge finishing grade
+    (ffmpeg_utils.finish_grade) has its own tests in test_clip_categories."""
+    monkeypatch.setenv("CLIP_POLISH", "0")
+
 @pytest.fixture(autouse=True)
 def _rates(monkeypatch):
     monkeypatch.setattr(ffmpeg_utils, "_source_rates", {})

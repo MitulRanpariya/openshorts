@@ -18,6 +18,13 @@ from ffmpeg_utils import (
 )
 
 
+
+@pytest.fixture(autouse=True)
+def _no_finish_grade(monkeypatch):
+    """These tests pin the cut's own arguments; the ClipForge finishing grade
+    (ffmpeg_utils.finish_grade) has its own tests in test_clip_categories."""
+    monkeypatch.setenv("CLIP_POLISH", "0")
+
 @pytest.fixture(autouse=True)
 def _clean_encoder_state(monkeypatch):
     monkeypatch.delenv("FFMPEG_ENCODER", raising=False)

@@ -144,3 +144,82 @@ def test_clean_response_is_not_flagged_as_blocked():
         candidates = []
 
     gemini_worker.raise_if_blocked(_Resp())  # must not raise
+
+
+class _Overloaded:
+    """503 for the models in ``busy``, a good answer from any other."""
+
+    def __init__(self, busy):
+        self.busy = set(busy)
+        self.calls = []
+
+    def generate_content(self, model=None, **kwargs):
+        self.calls.append(model)
+        if model in self.busy:
+            raise RuntimeError("503 UNAVAILABLE. This model is currently experiencing high demand.")
+        return _FakeResponse(parsed={"windows": []})
+
+
+def test_an_overloaded_model_falls_back(monkeypatch):
+    monkeypatch.setenv("GEMINI_FALLBACK_MODELS", "busy-too,spare")
+    models = _Overloaded({"m", "busy-too"})
+    parsed, _ = main._run_gemini_stage(_client(models), "m", "prompt", object)
+    assert parsed == {"windows": []}
+    assert models.calls == ["m", "m", "m", "busy-too", "busy-too", "spare"]
+
+
+def test_fallback_off_and_non_overload_errors_still_raise(monkeypatch):
+    monkeypatch.setenv("GEMINI_FALLBACK_MODELS", "")
+    monkeypatch.setenv("GEMINI_OVERLOAD_ROUNDS", "1")
+    with pytest.raises(RuntimeError):
+        main._run_gemini_stage(_client(_Overloaded({"m"})), "m", "prompt", object)
+    monkeypatch.setenv("GEMINI_FALLBACK_MODELS", "spare")
+
+    class _Bad:
+        calls = 0
+
+        def generate_content(self, **kwargs):
+            _Bad.calls += 1
+            raise ValueError("400 INVALID_ARGUMENT")
+
+    with pytest.raises(ValueError):
+        main._run_gemini_stage(_client(_Bad()), "m", "prompt", object)
+    assert _Bad.calls == 1
+
+
+def test_fallback_list_skips_the_primary(monkeypatch):
+    monkeypatch.delenv("GEMINI_FALLBACK_MODELS", raising=False)
+    assert main.gemini_fallback_models("gemini-3.5-flash") == [
+        "gemini-3.5-flash-lite", "gemini-flash-lite-latest"]
+
+
+def test_a_retired_fallback_is_skipped(monkeypatch):
+    monkeypatch.setenv("GEMINI_FALLBACK_MODELS", "retired,spare")
+
+    class _M(_Overloaded):
+        def generate_content(self, model=None, **kwargs):
+            if model == "retired":
+                self.calls.append(model)
+                raise RuntimeError("404 NOT_FOUND. models/retired is no longer available")
+            return super().generate_content(model=model, **kwargs)
+
+    models = _M({"m"})
+    parsed, _ = main._run_gemini_stage(_client(models), "m", "prompt", object)
+    assert parsed == {"windows": []} and models.calls[-2:] == ["retired", "spare"]
+
+
+def test_a_busy_spell_is_waited_out_in_rounds(monkeypatch):
+    monkeypatch.setenv("GEMINI_FALLBACK_MODELS", "spare")
+    monkeypatch.setenv("GEMINI_OVERLOAD_ROUNDS", "3")
+
+    class _Later(_Overloaded):
+        def generate_content(self, model=None, **kwargs):
+            if len(self.calls) >= 7:      # Google recovers during round 2
+                self.busy = set()
+            return super().generate_content(model=model, **kwargs)
+
+    models = _Later({"m", "spare"})
+    parsed, _ = main._run_gemini_stage(_client(models), "m", "prompt", object)
+    assert parsed == {"windows": []}
+    assert models.calls[:5] == ["m", "m", "m", "spare", "spare"]
+    assert len(models.calls) == 8

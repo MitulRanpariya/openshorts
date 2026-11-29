@@ -111,7 +111,8 @@ def test_example_file_parses_and_only_uses_known_keys(caplog):
                            "YOUTUBE_AUTO_UPLOAD", "YOUTUBE_PRIVACY", "YOUTUBE_TIMEZONE",
                            "YOUTUBE_MAX_PER_DAY", "YOUTUBE_MAX_PER_JOB", "YOUTUBE_MIN_SCORE",
                            "YOUTUBE_REQUIRE_KEEP", "YOUTUBE_USE_FINAL", "YOUTUBE_CATEGORY_ID",
-                           "RIGHTS_DEFAULT_CATEGORY"}
+                           "RIGHTS_DEFAULT_CATEGORY", "VOICE_FOCUS", "MUSIC_DUCK_DB",
+                           "CLIP_POLISH"}
     assert not any("KEY" in k or "SECRET" in k for k in values)
     assert "unknown key" not in caplog.text
 

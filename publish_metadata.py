@@ -129,7 +129,8 @@ def default_run_stage(api_key: Optional[str]):
             raise RuntimeError("no model configured")
         from google import genai
         from google.genai import types
-        client = genai.Client(api_key=api_key)
+        import gemini_worker
+        client = gemini_worker.make_client(api_key)
         resp = client.models.generate_content(
             model=os.environ.get("GEMINI_MODEL") or "gemini-3.1-flash-lite",
             contents=prompt,

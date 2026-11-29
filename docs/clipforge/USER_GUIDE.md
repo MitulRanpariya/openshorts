@@ -88,8 +88,72 @@ next free one is used; nothing else is touched. To choose ports yourself:
 ## 4. Making clips
 
 1. Open the dashboard at the `#app` URL and go to **Clip Generator**.
-2. Paste a YouTube link (or upload a file), choose options if you like (clip count, length, hook style, layout) and start.
-3. Processing time on this laptop (CPU): about 20–25 minutes for a 30-minute podcast (download, transcription, picking, rendering). Progress shows live.
+2. Paste a YouTube link (or upload a file).
+3. Under the link, pick the **content category**, the **caption style**, its **size** and its **position** (see 4.1). Optionally open **advanced options** for clip count, length, hook style and layout. Then start.
+4. Processing time on this laptop (CPU): about 20–25 minutes for a 30-minute podcast (download, transcription, picking, rendering), plus about 1 minute per clip when voice focus separates a music bed. Progress shows live.
+
+### 4.1 Category, caption style, size, position (before generating)
+
+**Content category.** One tile tunes the whole job for a genre:
+
+| Category | Clip length | What the AI hunts for | Ends on | Audio | Captions ★ | Hook |
+|---|---|---|---|---|---|---|
+| Podcast / Interview | 20–60 s | hot takes, stories with a turn, confessions | complete thought | voice focus | Hormozi | pills |
+| Business / Finance | 30–60 s | numbers, frameworks, money mistakes | complete thought | voice focus | Hormozi | yellow |
+| Motivation | 15–45 s | quotable lines, emotional peaks | the payoff line | voice focus | Karaoke fill | dark |
+| Education | 30–60 s | aha facts, myth-busts, one how-to step | the full answer | voice focus | Ali Abdaal | pills |
+| Spiritual | 25–60 s | teaching climaxes, scripture, stories with a lesson | the full lesson | voice focus | Karaoke fill | classic |
+| Comedy / Stand-up | 20–50 s | self-contained bits, crowd work | 2–4 s after the laugh | keeps laughter | MrBeast | yellow |
+| Gaming / Streamer | 15–40 s | clutches, fails, rage, reactions | the play + reaction | keeps game sound | Neon (85 %) | outline+ |
+| IRL / Just Chatting | 15–40 s | chat moments, confrontations | the reaction | keeps ambience | MrBeast | outline+ |
+| Sports | 10–35 s | big plays, calls, celebrations | play + celebration | keeps crowd | MrBeast (85 %) | red |
+| Tech / AI | 20–50 s | demos, capabilities, hot takes | the demo result | voice focus | Ali Abdaal | dark |
+| News / Commentary | 20–60 s | heated exchanges, rebuttals | a full sentence | voice focus | TikTok box | red |
+| Reaction | 15–35 s | the reactor's peak moment | the reaction | keeps ambience | MrBeast | yellow |
+| Vlog / Lifestyle | 20–45 s | story beats, reveals, travel moments | the reveal | keeps ambience | Gadzhi | pills |
+| Music / Performance | 15–35 s | drops, vocal runs, the chorus | a phrase boundary | untouched mix | Karaoke fill | dark |
+
+For the chosen category:
+- the AI prompts get a brief for that genre: what goes viral, how to open, where to end, what to avoid;
+- the six score dimensions are weighted for it (a gaming clip ranks on hook and payoff, an explainer on value);
+- action categories (gaming, IRL, sports, reaction, music) cut on word boundaries instead of sentence ends;
+- talking categories get a small **punch-in zoom** on emphasis beats.
+
+**Auto** changes nothing. Anything you set yourself wins over the category: length, hook style (anything other than "Category default"), caption style, size and a layout other than Auto. API and MCP jobs that send no category use `clips.category` from the config.
+
+**Caption style.** The gallery shows the 10 most copied short-form looks first: Bold Pop (default), Hormozi, MrBeast, Karaoke fill, Box highlight, TikTok box, Ali Abdaal, Gadzhi, Neon gaming and One word. **All 13 styles** adds Lime box, Clean and Cine. The style recommended for the category is marked ★ and selected automatically until you pick one yourself. The dashboard remembers your choices.
+
+**Keyword colours.** For each clip the AI names 1–4 punch words (a number, a name, the key word). Those words are coloured in the captions, e.g. green for Bold Pop, Hormozi and MrBeast, yellow for the box styles and pink for Neon. Clean, Cine, Gadzhi and One word stay single-colour. Turn this off with `render.polish: false`.
+
+**Size.** 60–160 % of the style's designed size. Bigger text puts fewer words on a line.
+
+**Position.**
+- **safe lower** (the default) keeps captions above the TikTok/Reels/Shorts buttons and caption area.
+- **bottom** is the old lower edge.
+- **middle** and **top** are also available.
+
+You can still restyle any finished clip from its **subtitles** button. The same styles are there, and a hook edit or recut keeps the look the job was made with.
+
+### 4.2 Voice focus (music under the speaker)
+Many podcasts and talks are published with background music mixed into the voice track. On a phone, the music then sounds fine and the voice sounds quiet.
+
+When **voice focus** is on (`render.voice_focus: auto`, the default), each clip's audio goes through these steps before anything else:
+1. An AI model (Demucs) separates the voice from everything else.
+2. If a music bed sits within 20 dB of the voice, it is turned down by `render.music_duck_db` (12 dB by default).
+3. The usual speech clean-up and loudness pass run on the voice-forward mix.
+
+A clean recording is left as it is.
+
+On the test podcast, the music sat 12.5 dB under the voice in the source and 10.8 dB in the old clips. Voice focus brings it to about 25 dB under.
+
+Settings and cost:
+- Gaming, sports, comedy, IRL, reaction and music turn voice focus off, so game sound, crowd and laughter stay.
+- It costs about 1 minute of CPU per 45-second clip.
+- `on` forces it for every clip; `off` disables it.
+- The clip's metadata records what happened (`voice_focus`: levels before and after, seconds taken).
+
+### 4.3 Finishing polish
+Every clip's cut gets a subtle grade: slightly more contrast and colour, plus a light sharpen. It is applied once, on the file every later step reads, so hooks, captions and re-burns never stack it. Turn it off with `render.polish: false`.
 
 How the clips are chosen:
 1. One extra AI call builds a **source map** of the whole episode: summary, participants, topics and Q&A.

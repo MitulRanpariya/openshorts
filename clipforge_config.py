@@ -86,6 +86,14 @@ KEY_MAP: dict[str, str] = {
     "render.speech_cleanup": "SPEECH_CLEANUP",
     "render.loudness_normalize": "AUDIO_NORMALIZE",
     "render.quality_checks": "RENDER_QC",
+    "render.voice_focus": "VOICE_FOCUS",
+    "render.music_duck_db": "MUSIC_DUCK_DB",
+    "render.polish": "CLIP_POLISH",
+    # Defaults the dashboard pre-selects (each job can still pick its own)
+    "captions.preset": "AUTO_CAPTION_PRESET",
+    "captions.size": "AUTO_CAPTION_SCALE",
+    "captions.position": "AUTO_CAPTION_POSITION",
+    "clips.category": "CLIP_CATEGORY",
     # Branding / finished-short packaging (ClipForge Phase 4)
     "branding.logo_path": "BRAND_LOGO_PATH",
     "branding.logo_corner": "BRAND_LOGO_CORNER",

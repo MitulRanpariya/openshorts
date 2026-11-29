@@ -123,16 +123,31 @@ def detect(video_path, frames=None):
         frames = frames if frames is not None else layout_picker.sample_frames(video_path)
         if not frames:
             return None
-        client = genai.Client(api_key=api_key)
+        import gemini_worker
+        client = gemini_worker.make_client(api_key)
         parts = [genai_types.Part.from_bytes(data=b, mime_type="image/jpeg")
                  for b in frames]
-        response = client.models.generate_content(
-            model=model_name,
-            contents=parts + [PROMPT],
-            config=genai_types.GenerateContentConfig(
-                response_mime_type="application/json",
-                response_schema=SubtitleAnswer,
-            ))
+        # An overloaded model (503 "high demand") is asked once more after a
+        # pause, then the fallback models are: a skipped check burns a second
+        # layer of captions over the source's own.
+        models = [model_name, model_name] + gemini_worker.fallback_models(model_name)
+        for i, name in enumerate(models):
+            try:
+                response = client.models.generate_content(
+                    model=name,
+                    contents=parts + [PROMPT],
+                    config=genai_types.GenerateContentConfig(
+                        response_mime_type="application/json",
+                        response_schema=SubtitleAnswer,
+                    ))
+                break
+            except Exception as e:
+                skip = i >= 2 and gemini_worker.is_unavailable_model(e)
+                if i == len(models) - 1 or not (gemini_worker.is_overload(e) or skip):
+                    raise
+                if i == 0:
+                    import time
+                    time.sleep(8)
         gemini_worker.raise_if_blocked(response)
         answer = json.loads(response.text) or {}
     except Exception as e:

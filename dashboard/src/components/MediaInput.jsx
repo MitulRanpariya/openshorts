@@ -5,6 +5,15 @@ import { getApiUrl } from '../config';
 import SourceCost from './SourceCost';
 import { useAuth } from '../contexts/AuthContext';
 import { FREE_CLIPS_PER_VIDEO, FREE_CLIPS_QUIET, MAX_CLIPS_PER_VIDEO } from '../lib/clipProgress';
+import ClipStylePicker from './ClipStylePicker';
+import { categoryById, CATEGORIES, JOB_CAPTION_PRESETS } from '../lib/clipOptions';
+
+const stored = (key, fallback, ok = () => true) => {
+    try {
+        const v = localStorage.getItem(key);
+        return v != null && ok(v) ? v : fallback;
+    } catch { return fallback; }
+};
 
 const SUPPORTED_PLATFORMS = [
     'YouTube', 'Vimeo', 'TikTok', 'X / Twitter', 'Twitch', 'Kick',
@@ -57,10 +66,30 @@ export default function MediaInput({ onProcess, isProcessing }) {
     const [autoHook, setAutoHook] = useState(() => {
         try { return localStorage.getItem('os_auto_hook') !== '0'; } catch { return true; }
     });
-    const [autoHookStyle, setAutoHookStyle] = useState(() => {
-        // v2 key: the default became 'pill'; an old saved 'classic' was just the old default.
-        try { return localStorage.getItem('os_auto_hook_style_v2') || 'pill'; } catch { return 'pill'; }
+    // 'category' = the content category's own hook style (pill for Auto).
+    const [autoHookStyle, setAutoHookStyle] = useState(() => stored('os_auto_hook_style_v3', 'category'));
+    // Content category + caption look, chosen before generating (ClipStylePicker).
+    const [category, setCategoryState] = useState(() =>
+        stored('os_category', 'auto', (v) => CATEGORIES.some((c) => c.id === v)));
+    const [captionPreset, setCaptionPreset] = useState(() =>
+        stored('os_caption_preset', 'default', (v) => JOB_CAPTION_PRESETS.some((p) => p.id === v)));
+    const [captionSize, setCaptionSize] = useState(() => {
+        const n = parseInt(stored('os_caption_size', '100'), 10);
+        return Number.isFinite(n) && n >= 60 && n <= 160 ? n : 100;
     });
+    const [captionPosition, setCaptionPosition] = useState(() => stored('os_caption_position', 'lower'));
+    // Picking a category moves the caption look to the one it recommends,
+    // until the user picks a look themselves.
+    const [presetTouched, setPresetTouched] = useState(() => stored('os_caption_touched', '0') === '1');
+    const setCategory = (id) => {
+        setCategoryState(id);
+        const rec = categoryById(id).captionPreset;
+        if (!presetTouched) setCaptionPreset(rec || 'default');
+    };
+    const pickPreset = (id) => {
+        setCaptionPreset(id);
+        setPresetTouched(true);
+    };
     // Layout: 'auto' lets the AI pick per video (server default); the others
     // force one on so a podcast host who knows what they uploaded doesn't
     // depend on the detector, and 'none' keeps the plain single crop.
@@ -128,15 +157,27 @@ export default function MediaInput({ onProcess, isProcessing }) {
             clipMinSeconds: clipMinSeconds || null,
             clipMaxSeconds: clipMaxSeconds || null,
             autoHook,
-            autoHookStyle,
+            // The category's hook style unless the user picked one ('pill' for Auto).
+            autoHookStyle: autoHookStyle === 'category'
+                ? (category === 'auto' ? 'pill' : null)
+                : autoHookStyle,
             layout,
+            category,
+            captionPreset,
+            captionSize,
+            captionPosition,
             sourceStart: range ? Math.round(range.start) : null,
             sourceEnd: range ? Math.round(range.end) : null,
         };
         try {
             localStorage.setItem('os_auto_hook', autoHook ? '1' : '0');
-            localStorage.setItem('os_auto_hook_style_v2', autoHookStyle);
+            localStorage.setItem('os_auto_hook_style_v3', autoHookStyle);
             localStorage.setItem('os_layout', layout);
+            localStorage.setItem('os_category', category);
+            localStorage.setItem('os_caption_preset', captionPreset);
+            localStorage.setItem('os_caption_size', String(captionSize));
+            localStorage.setItem('os_caption_position', captionPosition);
+            localStorage.setItem('os_caption_touched', presetTouched ? '1' : '0');
         } catch { /* ignore */ }
         if (mode === 'url' && url) {
             onProcess({ type: 'url', payload: url, acknowledged: true, outputFormat, ...advanced });
@@ -306,6 +347,17 @@ export default function MediaInput({ onProcess, isProcessing }) {
                     </div>
                 </div>
 
+                <ClipStylePicker
+                    category={category}
+                    onCategory={setCategory}
+                    captionPreset={captionPreset}
+                    onCaptionPreset={pickPreset}
+                    captionSize={captionSize}
+                    onCaptionSize={setCaptionSize}
+                    captionPosition={captionPosition}
+                    onCaptionPosition={setCaptionPosition}
+                />
+
                 {/* Advanced generation controls — collapsed by default; blank = AI decides */}
                 <div className="mt-4">
                     <button
@@ -339,7 +391,7 @@ export default function MediaInput({ onProcess, isProcessing }) {
                                     type="number" min="5" max="175" step="1"
                                     value={clipMinSeconds}
                                     onChange={(e) => setClipMinSeconds(e.target.value)}
-                                    placeholder="15"
+                                    placeholder={categoryById(category).seconds ? String(categoryById(category).seconds[0]) : '15'}
                                     className="input-field"
                                 />
                             </div>
@@ -349,7 +401,7 @@ export default function MediaInput({ onProcess, isProcessing }) {
                                     type="number" min="10" max="180" step="1"
                                     value={clipMaxSeconds}
                                     onChange={(e) => setClipMaxSeconds(e.target.value)}
-                                    placeholder="60"
+                                    placeholder={categoryById(category).seconds ? String(categoryById(category).seconds[1]) : '60'}
                                     className="input-field"
                                 />
                             </div>
@@ -388,6 +440,7 @@ export default function MediaInput({ onProcess, isProcessing }) {
                                         onChange={(e) => setAutoHookStyle(e.target.value)}
                                         className="input-field !w-auto text-xs py-1.5"
                                     >
+                                        <option value="category">Category default</option>
                                         <option value="pill">Pills</option>
                                         <option value="classic">Classic</option>
                                         <option value="dark">Dark</option>

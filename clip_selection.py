@@ -553,9 +553,13 @@ def apply_score_breakdown(clip):
         clip.pop(name, None)
     if not breakdown:
         return clip
+    # The job's content category weighs the dimensions its genre lives on
+    # (a gaming clip on hook and payoff, an explainer on value).
+    import clip_categories
+    weights = {**SCORE_DIMENSIONS, **(clip_categories.score_weights() or {})}
     # A dimension the model left out (0) takes no part: the rest are re-weighted, so a
     # half-filled answer is not ranked as if it had failed the missing ones.
-    given = {k: w for k, w in SCORE_DIMENSIONS.items() if breakdown[k] > 0}
+    given = {k: w for k, w in weights.items() if breakdown[k] > 0}
     editorial = sum(breakdown[k] * w for k, w in given.items()) / sum(given.values()) * 10
     try:
         model = int(clip.get("predicted_score") or 0)

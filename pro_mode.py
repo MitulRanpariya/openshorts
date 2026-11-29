@@ -541,7 +541,8 @@ def _ask_model(prompt, api_key):
     from google.genai import types as genai_types
     # Keep the client in a name: one built inline is closed before its call
     # is sent ("client has been closed").
-    client = genai.Client(api_key=api_key)
+    import gemini_worker
+    client = gemini_worker.make_client(api_key)
     response = client.models.generate_content(
         model=os.environ.get("GEMINI_MODEL") or "gemini-3.1-flash-lite",
         contents=[prompt],

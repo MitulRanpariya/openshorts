@@ -85,6 +85,18 @@ render:
   speech_cleanup: true     # highpass + light denoise + gentle compression before loudness
   loudness_normalize: true # -14 LUFS (platform playback level)
   quality_checks: true     # QC report per clip (ffprobe, black/frozen/silence, loudness)
+  voice_focus: auto        # auto = when a music bed sits under the speaker, separate it (AI)
+                           #        and turn it down; on = always; off = never (~1 min/clip CPU)
+  music_duck_db: 12        # how much quieter the music bed gets with voice focus (dB)
+  polish: true             # keyword-coloured captions + subtle finishing grade (contrast,
+                           #   colour, sharpness) on every clip
+
+captions:
+  # Defaults the dashboard pre-selects; each job can pick its own before generating.
+  preset: ""               # default | hormozi | mrbeast | karaoke | pill | boxed | ali |
+                           #   gadzhi | neon | oneword | lime | clean | cine ("" = category's)
+  size:                    # percent of the style's size, 60-160 (empty = 100)
+  position: ""             # lower (safe zone) | bottom | middle | top
 
 branding:
   # Your own packaging around every excerpt (dashboard "Finish" button, or
@@ -102,6 +114,9 @@ clips:
   max_seconds:             # default 60 (YouTube Shorts allow up to 180)
   source_map: true         # whole-episode summary/topics as picker context (1 extra call)
   sentence_boundaries: true  # cut on whole sentences, keep questions with answers
+  category: ""             # default content category for API/MCP jobs: podcast, business,
+                           #   motivation, education, spiritual, comedy, gaming, irl, sports,
+                           #   tech, news, reaction, vlog, music ("" = auto)
 
 # Any other environment variable the app reads, verbatim (UPPER_CASE names).
 env: {}

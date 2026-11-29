@@ -3,11 +3,15 @@ import { Loader2 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import RemotionPreview from './RemotionPreview';
 import Modal from './ui/Modal';
+import { captionFontFaces } from '../lib/clipOptions';
 import SegmentedControl from './ui/SegmentedControl';
 
 const FONT_OPTIONS = [
     { value: 'Anton', label: 'Anton' },
     { value: 'Montserrat ExtraBold', label: 'Montserrat' },
+    { value: 'Bangers', label: 'Bangers' },
+    { value: 'Bebas Neue', label: 'Bebas Neue' },
+    { value: 'Poppins SemiBold', label: 'Poppins' },
     { value: 'Verdana', label: 'Verdana' },
     { value: 'Arial', label: 'Arial' },
     { value: 'Impact', label: 'Impact' },
@@ -62,7 +66,7 @@ const SIZE_OPTIONS = [
 // Characters per line at size 44 (M), per font: Anton is condensed, Montserrat
 // wide. Bigger text gets proportionally fewer. The server also measures the
 // real width (subtitles.line_fitter), so a block is always one line.
-const LINE_CHARS = { Anton: 16, 'Montserrat ExtraBold': 9, Impact: 16 };
+const LINE_CHARS = { Anton: 16, 'Montserrat ExtraBold': 9, Impact: 16, Bangers: 14, 'Bebas Neue': 18, 'Poppins SemiBold': 10, 'Poppins Medium': 10 };
 const lineBudget = (fontName, fontSize, oneWord) =>
     oneWord ? 1 : Math.max(6, Math.round((LINE_CHARS[fontName] || 14) * 44 / fontSize));
 
@@ -80,25 +84,30 @@ const POSITION_OPTIONS = [
 // dimmed base text + strong active word, optional glow/pop/box effect.
 const CAPTION_PRESETS = [
     // What every clip ships with (subtitles.AUTO_CAPTION_STYLE).
-    { id: 'default', label: 'Default',  style: 'karaoke', effect: 'pop',       highlightColor: '#FFE500', baseOpacity: 1.0, uppercase: true,  fontName: 'Anton', borderWidth: 2, fontSize: 40 },
+    { id: 'default', label: 'Default',  style: 'karaoke', effect: 'pop',       highlightColor: '#FFE500', baseOpacity: 1.0, uppercase: true,  fontName: 'Anton', borderWidth: 2, fontSize: 40, emphasisColor: '#22E55C' },
     // Trending short-form looks (2026): word-by-word build-up, a box behind
     // the active word, one big word at a time, and the clean shadow-only look.
-    { id: 'hormozi', label: 'Hormozi',  style: 'karaoke', effect: 'pop',       highlightColor: '#FFE500', baseOpacity: 1.0, uppercase: true,  fontName: 'Montserrat ExtraBold', borderWidth: 4, shadow: 2, reveal: true, fontSize: 44 },
-    { id: 'pill',    label: 'Pill',     style: 'karaoke', effect: 'highlight', highlightColor: '#7C3AED', baseOpacity: 1.0, uppercase: true,  fontName: 'Montserrat ExtraBold', borderWidth: 3, fontSize: 44 },
+    { id: 'hormozi', label: 'Hormozi',  style: 'karaoke', effect: 'pop',       highlightColor: '#FFE500', baseOpacity: 1.0, uppercase: true,  fontName: 'Montserrat ExtraBold', borderWidth: 4, shadow: 2, reveal: true, fontSize: 44, emphasisColor: '#22E55C' },
+    { id: 'pill',    label: 'Pill',     style: 'karaoke', effect: 'highlight', highlightColor: '#7C3AED', baseOpacity: 1.0, uppercase: true,  fontName: 'Montserrat ExtraBold', borderWidth: 3, fontSize: 44, emphasisColor: '#FFE500' },
     { id: 'oneword', label: 'One word', style: 'karaoke', effect: 'pop',       highlightColor: '#FFFFFF', baseOpacity: 1.0, uppercase: true,  fontName: 'Anton', borderWidth: 5, oneWord: true, fontSize: 70 },
     { id: 'clean',   label: 'Clean',    style: 'karaoke', effect: 'none',      highlightColor: '#FFFFFF', baseOpacity: 0.7, uppercase: false, fontName: 'Montserrat ExtraBold', borderWidth: 0, shadow: 2, fontSize: 34 },
     { id: 'cine',    label: 'Cine',     style: 'karaoke', effect: 'none',      highlightColor: '#FF5A1F', baseOpacity: 0.8, uppercase: false, fontName: 'Montserrat ExtraBold', borderWidth: 0, shadow: 2, fontSize: 36 },
-    { id: 'lime',    label: 'Lime box', style: 'karaoke', effect: 'highlight', highlightColor: '#A3FF12', baseOpacity: 1.0, uppercase: true,  fontName: 'Montserrat ExtraBold', borderWidth: 3, fontSize: 44 },
+    { id: 'lime',    label: 'Lime box', style: 'karaoke', effect: 'highlight', highlightColor: '#A3FF12', baseOpacity: 1.0, uppercase: true,  fontName: 'Montserrat ExtraBold', borderWidth: 3, fontSize: 44, emphasisColor: '#FFE500' },
+    // Most copied looks (2026): MrBeast comic caps, Ali Abdaal's friendly
+    // sans, Iman Gadzhi's quiet lowercase. Same specs as subtitles.CAPTION_PRESETS.
+    { id: 'mrbeast', label: 'MrBeast',  style: 'karaoke', effect: 'pop',       highlightColor: '#FFD700', baseOpacity: 1.0, uppercase: true,  fontName: 'Bangers', borderWidth: 5, shadow: 3, fontSize: 54, emphasisColor: '#22E55C' },
+    { id: 'ali',     label: 'Ali Abdaal', style: 'karaoke', effect: 'none',    highlightColor: '#FFE8A3', baseOpacity: 1.0, uppercase: false, fontName: 'Poppins SemiBold', borderWidth: 1, shadow: 2, bold: false, fontSize: 36, emphasisColor: '#FFD34D' },
+    { id: 'gadzhi',  label: 'Gadzhi',   style: 'karaoke', effect: 'none',      highlightColor: '#FFFFFF', baseOpacity: 0.55, uppercase: false, lowercase: true, fontName: 'Poppins Medium', borderWidth: 0, shadow: 1, bold: false, fontSize: 34 },
     { id: 'tiktok',  label: 'TikTok',     style: 'karaoke', effect: 'none', highlightColor: '#FE2C55', baseOpacity: 0.75, uppercase: false, fontName: 'Verdana', borderWidth: 2 },
     { id: 'reels',   label: 'Reels',      style: 'karaoke', effect: 'none', highlightColor: '#E1306C', baseOpacity: 0.7,  uppercase: false, fontName: 'Verdana', borderWidth: 2 },
     { id: 'shorts',  label: 'Shorts Pop', style: 'karaoke', effect: 'pop',  highlightColor: '#FF0000', baseOpacity: 0.7,  uppercase: false, fontName: 'Verdana', borderWidth: 2 },
     { id: 'gold',    label: 'Gold Glow',  style: 'karaoke', effect: 'glow', highlightColor: '#FFD700', baseOpacity: 0.6,  uppercase: false, fontName: 'Verdana', borderWidth: 2 },
-    { id: 'neon',    label: 'Neon',       style: 'karaoke', effect: 'glow', highlightColor: '#00FF88', baseOpacity: 0.55, uppercase: false, fontName: 'Verdana', borderWidth: 2 },
+    { id: 'neon',    label: 'Neon',       style: 'karaoke', effect: 'glow', highlightColor: '#00F0FF', baseOpacity: 1.0,  uppercase: true,  fontName: 'Bebas Neue', borderWidth: 2, fontSize: 46, emphasisColor: '#FF2BD6' },
     { id: 'cyber',   label: 'Cyber',      style: 'karaoke', effect: 'glow', highlightColor: '#00FFFF', baseOpacity: 0.5,  uppercase: false, fontName: 'Verdana', borderWidth: 2 },
-    { id: 'karaoke', label: 'Karaoke',    style: 'karaoke', effect: 'none', highlightColor: '#FF6B6B', baseOpacity: 0.6,  uppercase: false, fontName: 'Verdana', borderWidth: 2 },
+    { id: 'karaoke', label: 'Karaoke',    style: 'karaoke', effect: 'none', highlightColor: '#FFE600', baseOpacity: 0.6,  uppercase: true,  fontName: 'Montserrat ExtraBold', borderWidth: 2, shadow: 1, fontSize: 38 },
     { id: 'minimal', label: 'Minimal',    style: 'karaoke', effect: 'none', highlightColor: '#FFFFFF', baseOpacity: 0.65, uppercase: false, fontName: 'Verdana', borderWidth: 1 },
     { id: 'beast',   label: 'Beast',      style: 'karaoke', effect: 'pop',  highlightColor: '#FFD700', baseOpacity: 1.0,  uppercase: true,  fontName: 'Impact',  borderWidth: 3 },
-    { id: 'boxed',   label: 'Boxed',      style: 'karaoke', effect: 'box',  highlightColor: '#7C3AED', baseOpacity: 0.85, uppercase: false, fontName: 'Verdana', borderWidth: 2 },
+    { id: 'boxed',   label: 'TikTok box', style: 'karaoke', effect: 'none', highlightColor: '#FFE600', baseOpacity: 1.0,  uppercase: false, fontName: 'Poppins SemiBold', borderWidth: 0, bold: false, bgOpacity: 0.72, fontSize: 34 },
     { id: 'classic', label: 'Classic',    style: 'classic', effect: 'none', highlightColor: '#FFD700', baseOpacity: 1.0,  uppercase: false, fontName: 'Verdana', borderWidth: 2 },
 ];
 
@@ -139,6 +148,9 @@ export default function SubtitleModal({ isOpen, onClose, onGenerate, onApplyAll,
     const [shadow, setShadow] = useState(0);
     const [oneWord, setOneWord] = useState(false);
     const [activePreset, setActivePreset] = useState('default');
+    const [lowercase, setLowercase] = useState(false);
+    const [bold, setBold] = useState(true);
+    const [emphasisColor, setEmphasisColor] = useState('#22E55C');
 
     const setAnimation = (value) => {
         setAnimationState(value);
@@ -155,7 +167,10 @@ export default function SubtitleModal({ isOpen, onClose, onGenerate, onApplyAll,
         setFontName(p.fontName);
         setBorderWidth(p.borderWidth);
         setFontColor('#FFFFFF');
-        setBgOpacity(0);
+        setBgOpacity(p.bgOpacity || 0);
+        setLowercase(!!p.lowercase);
+        setBold(p.bold ?? true);
+        setEmphasisColor(p.emphasisColor || null);
         setReveal(!!p.reveal);
         setShadow(p.shadow || 0);
         setOneWord(!!p.oneWord);
@@ -278,6 +293,7 @@ export default function SubtitleModal({ isOpen, onClose, onGenerate, onApplyAll,
 
     return (
         <Modal isOpen={isOpen} onClose={onClose} size="xl" eyebrow="EDITOR · SUBTITLES" title="subtitles">
+            <style>{captionFontFaces}</style>
             <div className="flex flex-col md:flex-row gap-6">
                 {/* Left: Preview */}
                 <div className="flex-1 flex flex-col items-center justify-center bg-black rounded-card border border-rule overflow-hidden relative aspect-[9/16] max-h-[600px]">
@@ -559,6 +575,7 @@ export default function SubtitleModal({ isOpen, onClose, onGenerate, onApplyAll,
                                 position, fontSize, fontName, fontColor, borderColor, borderWidth, bgColor, bgOpacity,
                                 // Karaoke burn (server-side ASS render)
                                 style, effect, baseOpacity, uppercase, highlightColor,
+                                lowercase, bold, emphasisColor,
                                 reveal: !oneWord && reveal, shadow, maxChars, maxDuration,
                                 // Remotion data
                                 remotion: useRemotionPreview ? subtitleConfig : null,

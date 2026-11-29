@@ -39,7 +39,7 @@ def test_recorded_style_is_reburned(tmp_path, monkeypatch):
                          {"start": 10.0, "end": 12.0, "caption_style": STYLE})
     seen = {}
 
-    def fake_restyle(path, transcript, start, end, style, layout=None):
+    def fake_restyle(path, transcript, start, end, style, layout=None, emphasis=None):
         seen.update(path=path, start=start, end=end, style=style)
         return "subtitled_x.mp4"
 
@@ -56,7 +56,7 @@ def test_edited_words_are_reburned_verbatim(tmp_path, monkeypatch):
         "caption_words": words})
     seen = {}
 
-    def fake_restyle(path, transcript, start, end, style, layout=None):
+    def fake_restyle(path, transcript, start, end, style, layout=None, emphasis=None):
         seen.update(transcript=transcript, start=start, end=end)
         return "out.mp4"
 

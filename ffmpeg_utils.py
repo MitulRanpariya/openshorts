@@ -198,6 +198,20 @@ def _speech_cleanup_on():
     return os.environ.get("SPEECH_CLEANUP", "1").strip() != "0"
 
 
+# Per-category audio treatment (AUDIO_PROFILE, set from the job's category):
+#   voice   — the speech chain above (podcasts, talks, interviews);
+#   ambient — rumble cut and a light compressor only: no denoiser, which reads
+#             crowd noise, laughter and game sound as noise and smears them;
+#   music   — nothing but the loudness pass: a performance keeps its dynamics.
+AUDIO_PROFILES = ("voice", "ambient", "music")
+AMBIENT_CHAIN = "highpass=f=40,acompressor=threshold=-18dB:ratio=1.8:attack=20:release=300"
+
+
+def audio_profile():
+    value = os.environ.get("AUDIO_PROFILE", "voice").strip().lower()
+    return value if value in AUDIO_PROFILES else "voice"
+
+
 def hd_audio_filter(processed=False, fade_duration=None):
     """The -af chain of an hd encode (None when there is nothing to do).
 
@@ -207,8 +221,11 @@ def hd_audio_filter(processed=False, fade_duration=None):
     """
     parts = []
     if not processed:
-        if _speech_cleanup_on():
+        profile = audio_profile()
+        if _speech_cleanup_on() and profile == "voice":
             parts.append(SPEECH_CHAIN)
+        elif _speech_cleanup_on() and profile == "ambient":
+            parts.append(AMBIENT_CHAIN)
         if _normalize_on():
             parts.append(LOUDNORM_FILTER)
     if fade_duration and fade_duration > 4 * JOIN_FADE_SECONDS:
@@ -578,8 +595,31 @@ def cut_rate_filter(input_video):
     return ["-vf", f"fps={target.numerator}/{target.denominator}"]
 
 
-def cut_clip(input_video, clip_temp_path, start, end, clip_number):
+# ClipForge polish: a finishing grade on the cut, the file every later pass
+# reads, so the reframe, the hook, the captions and every re-burn inherit it
+# once (never stacked). Subtle on purpose — a touch of contrast and colour and
+# a light luma sharpen, the "enhance" most short-form editors apply; pro mode
+# uses the same idea (pro_mode._FINISH). CLIP_POLISH=0 or CLIP_GRADE=0 turn it
+# off.
+FINISH_GRADE = "eq=contrast=1.03:saturation=1.07,unsharp=5:5:0.3:5:5:0.0"
+
+
+def finish_grade():
+    """The grade filter for cuts, or None when polish is off."""
+    off = ("0", "false", "no", "off")
+    if os.environ.get("CLIP_POLISH", "1").strip().lower() in off:
+        return None
+    if os.environ.get("CLIP_GRADE", "1").strip().lower() in off:
+        return None
+    return FINISH_GRADE
+
+
+def cut_clip(input_video, clip_temp_path, start, end, clip_number, audio_path=None):
     """Cut [start, end] out of the source into ``clip_temp_path``.
+
+    ``audio_path``: a file holding exactly this stretch's audio (voice_focus's
+    remix) to use instead of the source's own track. It starts at 0, so the
+    seek applies to the video input only.
 
     Raises RuntimeError with ffmpeg's own stderr when the cut does not produce
     a playable file. That report is the point: since dec-2025 the cut ran with
@@ -597,12 +637,24 @@ def cut_clip(input_video, clip_temp_path, start, end, clip_number):
     session cannot allocate on a GPU that other jobs are filling.
     """
     encode_args = video_encode_args(INTERMEDIATE)
-    rate = cut_rate_filter(input_video)
+    base_rate = cut_rate_filter(input_video)
+    grade = finish_grade()
+    rate = base_rate
+    gpu_rate = base_rate
+    if grade:
+        # One -vf: the frame-rate cap first, then the grade. On the GPU decode
+        # the frames come down to system memory for it (nvenc takes them).
+        rate = ["-vf", f"{base_rate[1]},{grade}" if base_rate else grade]
+        gpu_rate = ["-vf", (f"{base_rate[1]}," if base_rate else "")
+                    + f"hwdownload,format=nv12,{grade}"]
+    extra_audio = (['-i', audio_path, '-map', '0:v:0', '-map', '1:a:0']
+                   if audio_path else [])
     command = [
         'ffmpeg', '-y',
         '-ss', str(start),
         '-to', str(end),
         '-i', input_video,
+        *extra_audio,
         *rate,
         *encode_args,
         *cut_gop_args(),
@@ -619,7 +671,7 @@ def cut_clip(input_video, clip_temp_path, start, end, clip_number):
             del gpu_args[i:i + 2]
         gpu_command = ['ffmpeg', '-y', '-hwaccel', 'cuda', '-hwaccel_output_format', 'cuda',
                        '-ss', str(start), '-to', str(end), '-i', input_video,
-                       *rate, *gpu_args, *cut_gop_args(), *audio_encode_args(),
+                       *extra_audio, *gpu_rate, *gpu_args, *cut_gop_args(), *audio_encode_args(),
                        clip_temp_path]
 
     def _run_one(cmd):

@@ -1718,8 +1718,27 @@ def finalize_clip_passthrough(input_video, final_output_video):
     return True
 
 
+def job_caption_style():
+    """The caption look this job asked for (AUTO_CAPTION_PRESET / _SCALE /
+    _POSITION, from the dashboard's pre-generation picker or the config),
+    resolved onto AUTO_CAPTION_STYLE. None when the job asked for nothing."""
+    preset = os.environ.get("AUTO_CAPTION_PRESET", "").strip()
+    scale = os.environ.get("AUTO_CAPTION_SCALE", "").strip()
+    position = os.environ.get("AUTO_CAPTION_POSITION", "").strip()
+    if not (preset or scale or position):
+        return None
+    import subtitles as _subs
+    return _subs.resolve_caption_style(preset, scale, position)
+
+
+def polish_enabled():
+    """CLIP_POLISH (default on): keyword accents in the captions and the
+    finishing grade on the final encode."""
+    return os.environ.get("CLIP_POLISH", "1").strip().lower() not in ("0", "false", "no", "off")
+
+
 def auto_caption_clip(clip_path, transcript, clip_start, clip_end, split_ranges=None,
-                      plan_only=False, mark=False, style=None):
+                      plan_only=False, mark=False, style=None, emphasis=None):
     """Burn the default caption style onto a finished clip.
 
     ``split_ranges``: (start, end) stretches, in clip seconds, rendered with
@@ -1754,7 +1773,12 @@ def auto_caption_clip(clip_path, transcript, clip_start, clip_end, split_ranges=
         import subtitles as _subs
         # ``style``: a CAPTION_PRESETS entry to burn instead of the default
         # look (pro mode's captions); what it does not name stays the default.
-        style = {**_subs.AUTO_CAPTION_STYLE, **(style or {})}
+        # The job's own pick (job_caption_style) comes before it.
+        style = {**(job_caption_style() or _subs.AUTO_CAPTION_STYLE), **(style or {})}
+        if "position" in style:  # a preset in request-field names
+            style["alignment"] = style.pop("position")
+        if not polish_enabled():
+            emphasis = None
         output_dir = os.path.dirname(clip_path)
         stem = os.path.basename(clip_path)
         generation_id = int(time.time())
@@ -1796,7 +1820,11 @@ def auto_caption_clip(clip_path, transcript, clip_start, clip_end, split_ranges=
                 border_color=style["border_color"], border_width=style["border_width"],
                 highlight_color=style["highlight_color"], effect=style["effect"],
                 base_opacity=style["base_opacity"], uppercase=style["uppercase"],
-                shadow=style.get("shadow", 0), reveal=style.get("reveal", False)):
+                shadow=style.get("shadow", 0), reveal=style.get("reveal", False),
+                bg_color=style.get("bg_color", "#000000"),
+                bg_opacity=style.get("bg_opacity", 0.0),
+                lowercase=style.get("lowercase", False), bold=style.get("bold", True),
+                emphasis=emphasis, emphasis_color=style.get("emphasis_color")):
             print("   ℹ️ No words in range — clip ships without captions.")
             return None
 
@@ -2697,7 +2725,67 @@ def transcribe_video(video_path, slot_timeout=None):
 
     return transcript
 
+# Google answers 503 "model is currently experiencing high demand" for minutes
+# at a time on one model while the others serve normally (nov-2026: a job lost
+# to three 503s in 15 s). After the primary model's retries, an overloaded
+# stage moves to these, in order. GEMINI_FALLBACK_MODELS="" turns it off.
+# (The list and the overload test live in gemini_worker, shared with the
+# frame checks: gemini_worker.fallback_models / is_overload.)
+_OVERLOAD_TOKENS = gemini_worker.OVERLOAD_TOKENS
+gemini_fallback_models = gemini_worker.fallback_models
+
+
+def _overload_rounds():
+    """How many times an overloaded stage goes round all its models before
+    the job gives up (GEMINI_OVERLOAD_ROUNDS), and the pause between rounds."""
+    try:
+        rounds = max(1, int(os.environ.get("GEMINI_OVERLOAD_ROUNDS", "") or 4))
+    except ValueError:
+        rounds = 4
+    try:
+        pause = max(0.0, float(os.environ.get("GEMINI_OVERLOAD_PAUSE_SECONDS", "") or 60))
+    except ValueError:
+        pause = 60.0
+    return rounds, pause
+
+
 def _run_gemini_stage(client, model_name, prompt, schema):
+    """_run_gemini_stage_on ``model_name``; when Gemini is still overloaded
+    after its retries, the same stage on each fallback model in turn, and the
+    whole round again after a pause (Google's "high demand" spells last
+    minutes, and a job in the background can wait them out)."""
+    rounds, pause = _overload_rounds()
+    last = None
+    for round_no in range(1, rounds + 1):
+        if round_no > 1:
+            print(f"⏳ Every Gemini model is busy; waiting {pause:.0f}s before round "
+                  f"{round_no}/{rounds}.")
+            time.sleep(pause)
+        try:
+            return _run_gemini_stage_on(client, model_name, prompt, schema)
+        except gemini_worker.GeminiBlockedError:
+            raise
+        except Exception as e:
+            if llm_backend.active() or not any(t in str(e) for t in _OVERLOAD_TOKENS):
+                raise
+            last = e
+        for fallback in gemini_fallback_models(model_name):
+            print(f"⚠️ {model_name} is overloaded; trying {fallback} for this step.")
+            try:
+                return _run_gemini_stage_on(client, fallback, prompt, schema, max_attempts=2)
+            except gemini_worker.GeminiBlockedError:
+                raise
+            except Exception as e2:
+                if gemini_worker.is_unavailable_model(e2):
+                    print(f"⚠️ {fallback} is not available to this key; skipping it.")
+                    continue
+                last = e2
+                if not any(t in str(e2) for t in _OVERLOAD_TOKENS):
+                    raise
+    raise last
+
+
+def _run_gemini_stage_on(client, model_name, prompt, schema, max_attempts=3):
     """One schema-enforced model call with transient-error backoff.
     Returns (parsed_dict, cost_analysis).
 
@@ -2711,7 +2799,6 @@ def _run_gemini_stage(client, model_name, prompt, schema):
         response_mime_type="application/json",
         response_schema=schema,
     )
-    max_attempts = 3
     for attempt in range(1, max_attempts + 1):
         try:
             if use_local:
@@ -2744,6 +2831,7 @@ def _run_gemini_stage(client, model_name, prompt, schema):
                 # OpenAI-compatible servers: model still loading, busy, or a
                 # small model that skipped a required field this time.
                 'ConnectError', 'ReadTimeout', 'RemoteProtocolError', '502', '504',
+                'timed out', 'Timeout', 'DEADLINE_EXCEEDED',
                 'validation error'))
             if attempt == max_attempts or not transient:
                 raise
@@ -2818,7 +2906,7 @@ def get_viral_clips(transcript_result, video_duration, viewer_clips=None):
             print("❌ Error: GEMINI_API_KEY not found in environment variables "
                   "(set it, or point LLM_BASE_URL at an OpenAI-compatible server).")
             return None
-        client = genai.Client(api_key=api_key)
+        client = gemini_worker.make_client(api_key)
         model_name = os.environ.get("GEMINI_MODEL") or 'gemini-3.1-flash-lite'
     print(f"\U0001f916  Model: {model_name} | language: {language}")
 
@@ -2850,7 +2938,10 @@ def get_viral_clips(transcript_result, video_duration, viewer_clips=None):
             costs.append(smap_cost)
         if smap:
             print(f"   🗺️ Source map: {len(smap['topics'])} topic(s), {len(smap['qa'])} Q&A.")
-        context = source_map.prompt_context(smap)
+        # The job's content category (clip_categories) leads the context:
+        # what a great clip of this genre looks like. '' for auto.
+        import clip_categories
+        context = clip_categories.brief() + source_map.prompt_context(smap)
 
         # --- Pass 1: score windows in batches, keep the highest-scoring ---
         scored = []
@@ -3171,7 +3262,8 @@ def _visual_pass(client, model_name, video_path, duration, language,
                 return None, None
             time.sleep(2)
 
-        prompt = gemini_worker.VISUAL_PROMPT_TEMPLATE.format(
+        import clip_categories
+        prompt = clip_categories.brief() + gemini_worker.VISUAL_PROMPT_TEMPLATE.format(
             video_duration=duration, language=language,
             min_clips=min_clips, max_clips=max_clips,
             min_secs=min_secs, max_secs=max_secs) + (hint or "")
@@ -3220,7 +3312,7 @@ def get_visual_clips(video_path, video_duration, language="en", viewer_clips=Non
         else:
             print("❌ Error: GEMINI_API_KEY not found.")
         return None
-    client = genai.Client(api_key=api_key)
+    client = gemini_worker.make_client(api_key, gemini_worker.request_timeout_seconds(600))
     model_name = os.environ.get("GEMINI_MODEL") or 'gemini-3.1-flash-lite'
 
     # The vision path has no scoring windows to derive a count from, so the
@@ -3661,6 +3753,8 @@ if __name__ == '__main__':
             # basename is enough — the file sits in the job dir (URL jobs with
             # --keep-original) or in uploads/ (upload jobs).
             clips_data['source_video'] = os.path.basename(input_video)
+            # What the job was tuned for (dashboard badge; clip_categories).
+            clips_data['category'] = os.environ.get("CLIP_CATEGORY") or "auto"
             clips_data['output_format'] = output_format
             if source_subtitle_band:
                 clips_data['source_subtitle_band'] = source_subtitle_band
@@ -3688,7 +3782,23 @@ if __name__ == '__main__':
 
                 try:
                     # ffmpeg cut — re-encoding for precision on strict seconds
-                    cut_clip(input_video, clip_temp_path, start, end, i + 1)
+                    # Voice focus: when a music bed sits under the speaker,
+                    # the cut takes its audio from a voice-forward remix of
+                    # the raw source stretch (voice_focus.py; fails open).
+                    import voice_focus
+                    focus_path = os.path.join(output_dir, f".voicefocus_{i+1}_{os.getpid()}.wav")
+                    focus_audio, clip['voice_focus'] = voice_focus.prepare(
+                        input_video, start, end, focus_path)
+                    if clip['voice_focus'].get('applied'):
+                        vf_ = clip['voice_focus']
+                        print(f"   🎙️ Voice focus: music bed {vf_['gap_db']} dB under the "
+                              f"voice → {vf_['gap_after_db']} dB ({vf_['seconds']}s)")
+                    try:
+                        cut_clip(input_video, clip_temp_path, start, end, i + 1,
+                                 audio_path=focus_audio)
+                    finally:
+                        if os.path.exists(focus_path):
+                            os.remove(focus_path)
                     import scene_detection
                     scene_detection.register_clip(clip_temp_path, start)
 
@@ -3726,6 +3836,13 @@ if __name__ == '__main__':
                         words, w_start, w_end = pro[1:]
                         cap_style = clip.get('caption_style')
                     split_ranges = _layouts.split_ranges(clip['layout_ranges'])
+                    import subtitles as _subs
+                    emphasis = _subs.emphasis_words_for(clip, words, w_start, w_end)
+                    job_style = job_caption_style()
+                    if job_style and not cap_style:
+                        # Recorded so the later re-burns (a hook edit, a
+                        # recut) keep the look the job was created with.
+                        clip['caption_style'] = _subs.caption_style_record(job_style)
                     if success and os.environ.get("AUTO_HOOK") == "1":
                         # Captions ride the hook's ffmpeg (one decode, two
                         # outputs) when both are on; see auto_hook_clip.
@@ -3733,7 +3850,7 @@ if __name__ == '__main__':
                         if (clip.get('viral_hook_text') or '').strip():
                             plan = auto_caption_clip(base_path, words, w_start, w_end,
                                                      split_ranges=split_ranges, plan_only=True,
-                                                     style=cap_style)
+                                                     style=cap_style, emphasis=emphasis)
                         hooked = auto_hook_clip(base_path, clip, captions=plan,
                                                 mark=os.environ.get("WATERMARK") == "1")
                         if hooked:
@@ -3745,7 +3862,7 @@ if __name__ == '__main__':
                                 deliver_path, words, w_start, w_end,
                                 split_ranges=split_ranges,
                                 mark=os.environ.get("WATERMARK") == "1",
-                                style=cap_style)
+                                style=cap_style, emphasis=emphasis)
                         served = captioned or deliver_path
                         if os.environ.get("WATERMARK") == "1":
                             served = mark_delivery(served)

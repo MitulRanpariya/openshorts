@@ -52,6 +52,12 @@ cmd_setup() {
   uv pip install --python "$PY" --no-deps -r "$ROOT/requirements-cpu.lock"
   uv pip install --python "$PY" --no-deps -r "$ROOT/requirements-billing.txt" || true
   uv pip install --python "$PY" pytest
+  # Voice focus (voice_focus.py): Demucs separates speech from a music bed.
+  # --no-deps: it runs on the torch above, without torchaudio.
+  uv pip install --python "$PY" --no-deps demucs==4.1.0 julius==0.2.8 einops==0.8.2 \
+    lameenc==1.9.0 openunmix==1.3.0
+  # Fetch the separation model now (~80 MB) instead of during the first job.
+  "$PY" -c "from demucs.pretrained import get_model; get_model('htdemucs')" || true
   command -v deno >/dev/null || curl -fsSL https://deno.land/install.sh | \
     DENO_INSTALL="$HOME/.deno" sh -s -- -y --no-modify-path
   (cd "$ROOT/dashboard" && npm ci)

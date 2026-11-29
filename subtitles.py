@@ -352,11 +352,68 @@ CAPTION_PRESETS = {
               "highlight_color": "#FFFFFF", "border_width": 0, "shadow": 2,
               "effect": "none", "uppercase": False, "base_opacity": 0.7,
               "max_chars": 12},
+    # --- The most copied short-form looks (research, nov-2026) ------------
+    # MrBeast: comic-style caps, 1-2 words, thick outline, heavy shadow,
+    # yellow active word with a springy pop. Bangers = free Komika stand-in.
+    "mrbeast": {**_PRESET_BASE, "font_name": "Bangers", "font_size": 54,
+                "highlight_color": "#FFD700", "border_width": 5, "shadow": 3,
+                "effect": "pop", "uppercase": True, "max_chars": 12,
+                "emphasis_color": "#22E55C"},
+    # Karaoke fill (Opus Clip / Submagic): the line sits dimmed and fills in
+    # yellow word by word as it is spoken.
+    "karaoke": {**_PRESET_BASE, "font_name": "Montserrat ExtraBold", "font_size": 38,
+                "highlight_color": "#FFE600", "border_width": 2, "shadow": 1,
+                "effect": "none", "uppercase": True, "base_opacity": 0.6,
+                "max_chars": 16},
+    # Iman Gadzhi: quiet lowercase, white only; the spoken word is the only
+    # bright one. No outline, faint shadow, regular weight.
+    "gadzhi": {**_PRESET_BASE, "font_name": "Poppins Medium", "font_size": 34,
+               "highlight_color": "#FFFFFF", "border_width": 0, "shadow": 1,
+               "effect": "none", "uppercase": False, "lowercase": True,
+               "bold": False, "base_opacity": 0.55, "max_chars": 22},
+    # Ali Abdaal: sentence case, friendly sans, thin outline, soft-yellow
+    # active word. Education and productivity.
+    "ali": {**_PRESET_BASE, "font_name": "Poppins SemiBold", "font_size": 36,
+            "highlight_color": "#FFE8A3", "border_width": 1, "shadow": 2,
+            "effect": "none", "uppercase": False, "bold": False,
+            "max_chars": 20, "emphasis_color": "#FFD34D"},
+    # TikTok-native: the whole line on a dark rounded box, sentence case.
+    "boxed": {**_PRESET_BASE, "font_name": "Poppins SemiBold", "font_size": 34,
+              "highlight_color": "#FFE600", "border_width": 0, "effect": "none",
+              "uppercase": False, "bold": False, "bg_color": "#000000",
+              "bg_opacity": 0.72, "max_chars": 22},
+    # Gaming / streamer: condensed caps, cyan glow on the active word,
+    # smaller so it stays off the HUD.
+    "neon": {**_PRESET_BASE, "font_name": "Bebas Neue", "font_size": 46,
+             "highlight_color": "#00F0FF", "border_width": 2, "effect": "glow",
+             "uppercase": True, "max_chars": 16, "emphasis_color": "#FF2BD6"},
 }
+
+# Keyword colour per preset (Gemini's `emphasis_words` of the clip: numbers,
+# names, the punch word). One accent besides the active word, never more:
+# three colours on a line reads as noise. Presets without one show none.
+_PRESET_EMPHASIS = {"default": "#22E55C", "hormozi": "#22E55C", "pill": "#FFE500",
+                    "lime": "#FFE500", "oneword": None, "cine": None, "clean": None}
+for _pid, _colour in _PRESET_EMPHASIS.items():
+    CAPTION_PRESETS[_pid].setdefault("emphasis_color", _colour)
+
+# The ten looks the dashboard puts first when a job is created (most copied on
+# Shorts/Reels/TikTok right now), in display order.
+POPULAR_PRESETS = ("default", "hormozi", "mrbeast", "karaoke", "pill", "boxed",
+                   "ali", "gadzhi", "neon", "oneword")
+
+# Positions a caption can take. "lower" is the bottom alignment raised out of
+# the bottom ~30% of the frame, where TikTok/Reels put their caption, sound
+# and button UI (clipping guides put the caption centre ~60-68% down).
+CAPTION_POSITIONS = ("bottom", "lower", "middle", "top")
+LOWER_MARGIN_V = 86
+CAPTION_SCALE_RANGE = (60, 160)  # percent of the preset's own size
 
 # Characters per line at font size 44, per font (Anton is condensed,
 # Montserrat wide). Mirrors lineBudget in SubtitleModal.jsx.
-_LINE_CHARS = {"Anton": 16, "Montserrat ExtraBold": 9, "Impact": 16}
+_LINE_CHARS = {"Anton": 16, "Montserrat ExtraBold": 9, "Impact": 16, "Bangers": 14,
+               "Bebas Neue": 18, "Poppins Black": 9, "Poppins SemiBold": 10,
+               "Poppins Medium": 10}
 
 
 def line_budget(font_name, font_size):
@@ -373,7 +430,11 @@ def line_budget(font_name, font_size):
 # with); any other font keeps the budget and libass's own wrapping.
 _FONT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
 _FONT_FILES = {"Anton": "Anton-Regular.ttf", "Impact": "Anton-Regular.ttf",
-               "Montserrat ExtraBold": "Montserrat-ExtraBold.ttf"}
+               "Montserrat ExtraBold": "Montserrat-ExtraBold.ttf",
+               "Bangers": "Bangers-Regular.ttf", "Bebas Neue": "BebasNeue-Regular.ttf",
+               "Poppins Black": "Poppins-Black.ttf",
+               "Poppins SemiBold": "Poppins-SemiBold.ttf",
+               "Poppins Medium": "Poppins-Medium.ttf"}
 # PlayResX that libass derives for a 9:16 frame from PlayResY 288, minus the
 # style's MarginL + MarginR (10 each).
 _LINE_UNITS = 288 * 9 / 16 - 20
@@ -502,7 +563,8 @@ def generate_ass(transcript, clip_start, clip_end, output_path,
                  highlight_color="#FFD700", bg_color="#000000", bg_opacity=0.0,
                  effect="none", base_opacity=1.0, uppercase=False,
                  margin_v=SAFE_MARGIN_V, split_ranges=None,
-                 reveal=False, shadow=0):
+                 reveal=False, shadow=0, lowercase=False, bold=True,
+                 emphasis=None, emphasis_color=None):
     """
     Generates a karaoke-style ASS file: each block is shown like the SRT path,
     but the currently spoken word is rendered in highlight_color (modern
@@ -521,14 +583,27 @@ def generate_ass(transcript, clip_start, clip_end, output_path,
     shadow: drop shadow depth in PlayRes units (0 = none). With border_width
     0 it is the soft "clean" look; a hard outline does not need it.
     max_chars=1 puts one word on screen at a time.
+    lowercase: the quiet all-lowercase look (ignored when uppercase is set).
+    bold: False draws the face at its own weight (Poppins Medium stays medium).
+    emphasis / emphasis_color: words (any case, punctuation ignored) drawn in
+    emphasis_color while they are not the active word — the keyword accent.
+    alignment "lower": bottom, raised out of the platforms' bottom UI.
     """
     # Match the SRT burn path: PlayResY 288 keeps font sizes consistent.
     final_fontsize = int(_clamp_number(fontsize, 10, 200, 16) * 0.85)
     if final_fontsize < 10:
         final_fontsize = 10
 
-    align_map = {'top': 8, 'middle': 5, 'bottom': 2}
+    align_map = {'top': 8, 'middle': 5, 'bottom': 2, 'lower': 2}
     ass_alignment = align_map.get(str(alignment).lower(), 2)
+    if str(alignment).lower() == 'lower':
+        margin_v = max(_clamp_number(margin_v, 0, 200, SAFE_MARGIN_V), LOWER_MARGIN_V)
+    if uppercase:
+        lowercase = False
+    bold_flag = 1 if bold else 0
+    emphasis_keys = {k for k in (_emphasis_key(w) for w in (emphasis or [])) if k}
+    emphasis_inline = (_hex_to_ass_inline_color(emphasis_color, fallback="22E55C")
+                       if emphasis_keys and emphasis_color else None)
 
     # On a SPLIT scene the two speakers are stacked and the seam between the
     # halves (exactly mid-frame) is the one place the text covers nobody, so
@@ -612,7 +687,7 @@ def generate_ass(transcript, clip_start, clip_end, output_path,
         active_style = (
             f"Style: Active,{safe_font},{final_fontsize},"
             f"{hex_to_ass_color(on_box, 1.0)},{hex_to_ass_color(on_box, 1.0)},"
-            f"{box_colour},{box_colour},1,0,0,0,100,100,0,0,3,{pad},0,"
+            f"{box_colour},{box_colour},{bold_flag},0,0,0,100,100,0,0,3,{pad},0,"
             f"{ass_alignment},10,10,{int(_clamp_number(margin_v, 0, 200, SAFE_MARGIN_V))},1\n"
         )
 
@@ -631,7 +706,7 @@ def generate_ass(transcript, clip_start, clip_end, output_path,
         "ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
         "Alignment, MarginL, MarginR, MarginV, Encoding\n"
         f"Style: Default,{safe_font},{final_fontsize},{primary_colour},{primary_colour},"
-        f"{outline_colour},{back_colour},1,0,0,0,100,100,0,0,{border_style},"
+        f"{outline_colour},{back_colour},{bold_flag},0,0,0,100,100,0,0,{border_style},"
         f"{outline_width},{shadow},{ass_alignment},10,10,{int(_clamp_number(margin_v, 0, 200, SAFE_MARGIN_V))},1\n"
         f"{active_style}"
         "\n"
@@ -663,10 +738,14 @@ def generate_ass(transcript, clip_start, clip_end, output_path,
                 text = _escape_ass_text(other['word'])
                 if uppercase:
                     text = text.upper()
+                elif lowercase:
+                    text = text.lower()
                 if j == i:
                     parts.append(f"{squeeze or active_prefix}{text}{{\\r}}")
                 elif reveal and j > i:
                     parts.append(f"{{\\alpha&HFF&}}{text}{{\\r}}")
+                elif emphasis_inline and _emphasis_key(other['word']) in emphasis_keys:
+                    parts.append(f"{{\\c{emphasis_inline}}}{text}{{\\r}}")
                 else:
                     parts.append(text)
 
@@ -682,6 +761,81 @@ def generate_ass(transcript, clip_start, clip_end, output_path,
         f.write(header + "\n".join(events) + "\n")
 
     return True
+
+def _emphasis_key(word):
+    """A word reduced to its letters and digits, lowercased: how emphasis
+    words are matched against the caption words ("$10,000!" -> "10000")."""
+    return "".join(ch for ch in str(word or "").lower() if ch.isalnum())
+
+
+_NUMBERISH = re.compile(r"\d")
+
+
+def emphasis_words_for(clip, transcript=None, clip_start=None, clip_end=None, limit=6):
+    """The words to accent in a clip's captions.
+
+    The detail pass names them (`emphasis_words`: numbers, names, the punch
+    word). Without that, the clip's numbers stand in ("97%", "$10,000"):
+    they are what keyword-coloured captions highlight most.
+    """
+    picked = [w for w in (clip.get("emphasis_words") or []) if isinstance(w, str)]
+    out = []
+    for w in picked:
+        for part in w.split():
+            if _emphasis_key(part) and len(_emphasis_key(part)) > 1 and part not in out:
+                out.append(part)
+    if not out and transcript and clip_start is not None and clip_end is not None:
+        for seg in transcript.get("segments", []):
+            for w in seg.get("words", []):
+                if clip_start <= w.get("start", -1) < clip_end and _NUMBERISH.search(str(w.get("word"))):
+                    out.append(str(w["word"]).strip())
+    return out[:limit]
+
+
+def resolve_caption_style(preset=None, scale=None, position=None, base=None):
+    """The auto-caption look for a job: AUTO_CAPTION_STYLE, then a preset
+    (request-field names translated), then the size scale (percent) and the
+    position. Unknown presets and out-of-range values fall back silently: a
+    caption setting must never fail a job."""
+    style = dict(base or AUTO_CAPTION_STYLE)
+    style.setdefault("emphasis_color", CAPTION_PRESETS["default"].get("emphasis_color"))
+    chosen = CAPTION_PRESETS.get(str(preset or "").strip().lower())
+    if chosen:
+        for key, value in chosen.items():
+            style["alignment" if key == "position" else key] = value
+        style["preset"] = str(preset).strip().lower()
+    try:
+        pct = float(scale) if scale not in (None, "") else 100.0
+    except (TypeError, ValueError):
+        pct = 100.0
+    lo, hi = CAPTION_SCALE_RANGE
+    pct = max(lo, min(hi, pct))
+    if pct != 100.0:
+        style["font_size"] = max(10, round(float(style["font_size"]) * pct / 100.0))
+        if style.get("max_chars") not in (None, 1):
+            # Bigger text, fewer characters per line (and the other way).
+            style["max_chars"] = max(4, round(style["max_chars"] * 100.0 / pct))
+        style["scale"] = round(pct)
+    pos = str(position or "").strip().lower()
+    if pos in CAPTION_POSITIONS:
+        style["alignment"] = pos
+    return style
+
+
+def caption_style_record(style):
+    """A resolved style in /api/subtitle field names, for the clip's
+    'caption_style' (what the later re-burns — hook edits, recuts — use)."""
+    out = {}
+    names = {"alignment": "position"}
+    for key in ("style", "alignment", "font_size", "font_name", "font_color",
+                "border_color", "border_width", "bg_color", "bg_opacity",
+                "highlight_color", "effect", "base_opacity", "uppercase", "reveal",
+                "shadow", "max_chars", "max_duration", "lowercase", "bold",
+                "emphasis_color"):
+        if key in style:
+            out[names.get(key, key)] = style[key]
+    return out
+
 
 def format_srt_block(index, start, end, text):
     def format_time(seconds):

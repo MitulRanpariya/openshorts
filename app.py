@@ -1777,9 +1777,11 @@ def _reapply_captions(job_id, clip_index, video_path):
                                            transcript.get('language', 'en'))
             start, end = 0.0, transcript['segments'][0]['end']
         if clip.get('caption_style'):
+            from subtitles import emphasis_words_for
             return _restyle_captions(video_path, transcript, start, end,
                                      clip['caption_style'],
-                                     clip.get('layout_ranges'))
+                                     clip.get('layout_ranges'),
+                                     emphasis=emphasis_words_for(clip, transcript, start, end) or None)
         import main as _main
         return _main.auto_caption_clip(video_path, transcript, start, end)
     except Exception as e:
@@ -1797,7 +1799,7 @@ CAPTION_STYLE_FIELDS = (
     "style", "position", "font_size", "font_name", "font_color",
     "border_color", "border_width", "bg_color", "bg_opacity",
     "highlight_color", "effect", "base_opacity", "uppercase", "reveal",
-    "shadow", "max_chars", "max_duration")
+    "shadow", "max_chars", "max_duration", "lowercase", "bold", "emphasis_color")
 
 
 def _words_transcript(words, language="en"):
@@ -1816,7 +1818,7 @@ def _words_transcript(words, language="en"):
 
 
 def _burn_caption_style(video_path, out_path, sub_path, transcript, start, end,
-                        style, split_ranges=None):
+                        style, split_ranges=None, emphasis=None):
     """Generate the caption file for ``style`` (CAPTION_STYLE_FIELDS, a
     missing field takes the SubtitleRequest default) and burn it onto
     ``video_path``. Returns False when no words fall in the range."""
@@ -1835,7 +1837,8 @@ def _burn_caption_style(video_path, out_path, sub_path, transcript, start, end,
             highlight_color=s["highlight_color"], bg_color=s["bg_color"],
             bg_opacity=s["bg_opacity"], effect=s["effect"],
             base_opacity=s["base_opacity"], uppercase=s["uppercase"],
-            reveal=s["reveal"], shadow=s["shadow"])
+            reveal=s["reveal"], shadow=s["shadow"], lowercase=s["lowercase"],
+            bold=s["bold"], emphasis=emphasis, emphasis_color=s["emphasis_color"])
         if max_chars is not None:
             opts["max_chars"] = max_chars
         if max_duration is not None:
@@ -1854,8 +1857,19 @@ def _burn_caption_style(video_path, out_path, sub_path, transcript, start, end,
     return True
 
 
+def _clip_emphasis(data, clip_index, transcript, start, end):
+    """The keyword-accent words of one clip (subtitles.emphasis_words_for),
+    or None. ``data`` is the job metadata (or None)."""
+    try:
+        clip = (data or {}).get('shorts', [])[clip_index]
+    except (IndexError, TypeError, AttributeError):
+        return None
+    from subtitles import emphasis_words_for
+    return emphasis_words_for(clip, transcript, start, end) or None
+
+
 def _restyle_captions(video_path, transcript, start, end, style,
-                      layout=None):
+                      layout=None, emphasis=None):
     """Burn a recorded caption style next to ``video_path`` with the naming
     auto_caption_clip uses (``subtitled_<ts>_<file>``, so the walk-backs find
     the clean file). Returns the captioned path, or None (no words, failure)."""
@@ -1872,7 +1886,7 @@ def _restyle_captions(video_path, transcript, start, end, style,
     seams = layout_ranges.split_ranges(layout or layout_ranges.read(video_path))
     try:
         if not _burn_caption_style(video_path, out_path, sub_path, transcript,
-                                   start, end, style, seams):
+                                   start, end, style, seams, emphasis):
             return None
         return out_path
     except Exception as e:
@@ -1887,8 +1901,10 @@ def _recut_captioner(clip):
     style = clip.get('caption_style')
     if not style:
         return None
+    from subtitles import emphasis_words_for
     return lambda path, transcript, start, end: _restyle_captions(
-        path, transcript, start, end, style)
+        path, transcript, start, end, style,
+        emphasis=emphasis_words_for(clip, transcript, start, end) or None)
 
 
 def _recover_jobs_from_disk():
@@ -6215,6 +6231,101 @@ async def process_estimate(req: EstimateRequest, request: Request):
         balance.get("plan"), minutes, balance["remaining"], processed_before)}
 
 
+def _hook_style_ids():
+    from hooks import HOOK_STYLES
+    return set(HOOK_STYLES)
+
+
+def _clipforge_job_env(category, caption_preset, caption_size, caption_position,
+                       explicit_seconds=False, explicit_hook=False, explicit_layout=False):
+    """Env for a job's content category and caption pick (/api/process).
+
+    The category fills in defaults (clip_categories.job_env); what the user
+    set on the job wins: a length band, a hook style, a non-auto layout, and
+    the caption fields here. Unknown values are a 400, like the other
+    generation controls: silently ignoring them would make a job the user
+    did not ask for. Blank / "auto" / "category" mean "not chosen".
+    """
+    import clip_categories
+    import subtitles as _subs
+
+    def _chosen(value):
+        v = str(value or "").strip().lower()
+        return "" if v in ("", "auto", "category", "default_for_category") else v
+
+    # Not sent at all (an API/MCP caller): the config's default category.
+    cat = _chosen(category if category is not None else os.environ.get("CLIP_CATEGORY"))
+    if cat and cat not in clip_categories.CATEGORIES:
+        raise HTTPException(status_code=400, detail=(
+            f"Unknown category. Use one of: {', '.join(clip_categories.CATEGORIES)}."))
+    preset = _chosen(caption_preset)
+    if preset and preset not in _subs.CAPTION_PRESETS:
+        raise HTTPException(status_code=400, detail=(
+            f"Unknown caption_preset. Use one of: {', '.join(_subs.CAPTION_PRESETS)}."))
+    scale = None
+    if caption_size not in (None, ""):
+        try:
+            scale = float(caption_size)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="caption_size must be a number (percent)")
+        lo, hi = _subs.CAPTION_SCALE_RANGE
+        if not lo <= scale <= hi:
+            raise HTTPException(status_code=400,
+                                detail=f"caption_size must be between {lo} and {hi} (percent)")
+    position = _chosen(caption_position)
+    if position and position not in _subs.CAPTION_POSITIONS:
+        raise HTTPException(status_code=400, detail=(
+            f"Unknown caption_position. Use one of: {', '.join(_subs.CAPTION_POSITIONS)}."))
+    explicit = set()
+    if explicit_seconds:
+        explicit.add("clip_seconds")
+    if explicit_hook:
+        explicit.add("hook_style")
+    if explicit_layout:
+        explicit.add("layout")
+    if preset:
+        explicit.add("caption_preset")
+    if scale is not None:
+        explicit.add("caption_scale")
+    env = clip_categories.job_env(cat, explicit) if cat else {}
+    if preset:
+        env["AUTO_CAPTION_PRESET"] = preset
+    if scale is not None:
+        env["AUTO_CAPTION_SCALE"] = f"{scale:g}"
+    if position:
+        env["AUTO_CAPTION_POSITION"] = position
+    return env
+
+
+@app.get("/api/clipforge/options")
+async def clipforge_options():
+    """What the dashboard offers before a job starts: the content categories
+    and the caption looks (popular ones first), with the config defaults."""
+    import clip_categories
+    import subtitles as _subs
+    presets = [{"id": k, **{f: v for f, v in p.items()
+                            if f in ("font_name", "font_size", "highlight_color",
+                                     "font_color", "uppercase", "lowercase", "effect",
+                                     "border_width", "shadow", "bg_color", "bg_opacity",
+                                     "base_opacity", "emphasis_color", "reveal")},
+                "popular": k in _subs.POPULAR_PRESETS}
+               for k, p in _subs.CAPTION_PRESETS.items()]
+    order = {k: i for i, k in enumerate(_subs.POPULAR_PRESETS)}
+    presets.sort(key=lambda p: order.get(p["id"], 100))
+    return {
+        "categories": clip_categories.catalogue(),
+        "caption_presets": presets,
+        "caption_positions": list(_subs.CAPTION_POSITIONS),
+        "caption_scale": list(_subs.CAPTION_SCALE_RANGE),
+        "defaults": {
+            "category": clip_categories.normalise(os.environ.get("CLIP_CATEGORY")),
+            "caption_preset": os.environ.get("AUTO_CAPTION_PRESET", "") or "",
+            "caption_size": os.environ.get("AUTO_CAPTION_SCALE", "") or "",
+            "caption_position": os.environ.get("AUTO_CAPTION_POSITION", "") or "",
+        },
+    }
+
+
 @app.post("/api/process")
 async def process_endpoint(
     request: Request,
@@ -6237,6 +6348,10 @@ async def process_endpoint(
     max_minutes: Optional[str] = Form(None),
     source_start: Optional[str] = Form(None),
     source_end: Optional[str] = Form(None),
+    category: Optional[str] = Form(None),
+    caption_preset: Optional[str] = Form(None),
+    caption_size: Optional[str] = Form(None),
+    caption_position: Optional[str] = Form(None),
 ):
     api_key = await resolve_gemini(request)
     if not api_key and not (llm_backend.active() and not BILLING_ENABLED):
@@ -6271,6 +6386,10 @@ async def process_endpoint(
         max_minutes = body.get("max_minutes")
         source_start = body.get("source_start")
         source_end = body.get("source_end")
+        category = body.get("category")
+        caption_preset = body.get("caption_preset")
+        caption_size = body.get("caption_size")
+        caption_position = body.get("caption_position")
 
     # Normalize output format (auto = keep pipeline default).
     if output_format not in ("vertical", "horizontal", "square"):
@@ -6421,6 +6540,18 @@ async def process_endpoint(
     if captions is not None and str(captions).lower() in ("0", "false", "no"):
         env["AUTO_CAPTIONS"] = "0"
         print(f"[captions] job={job_id} auto-captions off")
+
+    # ClipForge: content category + the caption look picked before generating.
+    env.pop("CLIP_CATEGORY", None)  # the job's own choice, never the server's copy
+    env.update(_clipforge_job_env(
+        category, caption_preset, caption_size, caption_position,
+        explicit_seconds=min_secs is not None or max_secs is not None,
+        explicit_hook=auto_hook_style in _hook_style_ids(),
+        explicit_layout=any(str(x).strip().lower() not in ("", "auto") for x in layouts)))
+    if env.get("CLIP_CATEGORY") or env.get("AUTO_CAPTION_PRESET"):
+        print(f"[clipforge] job={job_id} category={env.get('CLIP_CATEGORY', 'auto')} "
+              f"captions={env.get('AUTO_CAPTION_PRESET', 'default')}"
+              f"@{env.get('AUTO_CAPTION_SCALE', '100')}% {env.get('AUTO_CAPTION_POSITION', '')}")
 
     input_path = None
     if url:
@@ -7566,6 +7697,10 @@ class SubtitleRequest(BaseModel):
     uppercase: bool = False
     reveal: bool = False  # karaoke: words appear as they are spoken
     shadow: int = 0  # karaoke: drop shadow depth, 0-6
+    lowercase: bool = False  # karaoke: all-lowercase look (ignored with uppercase)
+    bold: bool = True  # False draws the font at its own weight
+    # Keyword accent: the clip's emphasis words in this colour (None = off).
+    emphasis_color: Optional[str] = None
     # Words per line, as a character budget (1 = one word at a time). None
     # keeps the generator's defaults, which is what old clients send.
     max_chars: Optional[int] = None
@@ -9600,7 +9735,9 @@ async def add_subtitles(req: SubtitleRequest, request: Request):
             # recorded below is the look that was burned here.
             success = await asyncio.get_event_loop().run_in_executor(
                 None, _burn_caption_style, input_path, output_path, srt_path,
-                sub_transcript, sub_start, sub_end, caption_style, seam_ranges)
+                sub_transcript, sub_start, sub_end, caption_style, seam_ranges,
+                _clip_emphasis(data, req.clip_index,
+                               sub_transcript, sub_start, sub_end))
             if not success:
                 raise HTTPException(status_code=400, detail="No words found for this clip range.")
         

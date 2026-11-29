@@ -43,6 +43,10 @@ app.py delivery steps: settle, archive, unmark, autopilot, **youtube** (backgrou
 | `youtube_analytics.py` | Official metrics refresh, per-feature observations with sample sizes. |
 | `tools/stub_llm_server.py` | Deterministic OpenAI-compatible stand-in for keyless E2E runs. |
 | `clipforge.sh` | setup / start / stop / status / test / youtube-auth, with free-port selection. |
+| `clip_categories.py` | Content categories: prompt brief, length band, score weights, endings, audio profile, voice focus, caption/hook defaults, punch-in. `job_env` → per-job env; user choices win. |
+| `voice_focus.py` | Demucs (htdemucs) voice/music separation of the raw source stretch; ducks the bed when within `MUSIC_GAP_DB`; the cut takes its audio from the remix. Fails open. |
+| `subtitles.py` (+) | 6 more presets (MrBeast, Karaoke fill, Gadzhi, Ali Abdaal, TikTok box, Neon), `POPULAR_PRESETS`, keyword emphasis, lowercase / weight, `lower` safe position, `resolve_caption_style` (preset + scale + position). |
+| `ffmpeg_utils.py` (++) | `AUDIO_PROFILE` voice / ambient / music; `FINISH_GRADE` on the cut (`CLIP_POLISH`); `cut_clip(audio_path=)`. |
 
 ## Data contracts (in `<job>/<title>_metadata.json`)
 
@@ -87,6 +91,8 @@ Local state lives in `.clipforge/` (mode 700):
 | POST | `/api/youtube/analytics/refresh` | fetch official metrics |
 | GET | `/api/youtube/insights` | grouped observations with sample sizes |
 | GET | `/api/config` (+`serverKeys`) | which credentials the server holds (booleans) |
+| GET | `/api/clipforge/options` | categories, caption presets (popular first), positions, scale range, config defaults |
+| POST | `/api/process` (+) | `category`, `caption_preset`, `caption_size` (60–160 %), `caption_position` (400 on unknown values) |
 
 ## Safety properties kept
 - Pipeline children never read the config file: the upstream secret denylist holds, and a test enforces it.
