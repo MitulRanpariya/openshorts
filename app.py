@@ -5115,6 +5115,8 @@ _JOB_NOISE = re.compile(
     r"|Warning: You are sending unauthenticated requests to the HF Hub"
     r"|\[\d+\.\d+s -> \d+\.\d+s\] "
     r"|original url = /s/player/"
+    # The PO-token plugin's local server is optional; yt-dlp works without it.
+    r"|WARNING: \[youtube\] \[pot:bgutil:http\] Error reaching"
     r")")
 
 

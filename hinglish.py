@@ -25,7 +25,8 @@ from pydantic import BaseModel
 DEVANAGARI = re.compile("[ऀ-ॿ]")
 # A word: Devanagari letters and signs, not the danda (U+0964/5), which is punctuation.
 _RUN = re.compile("[\u0900-\u0963\u0966-\u097F\u200c\u200d]+")
-BATCH = 250
+BATCH = 100        # words per AI call
+PARALLEL = 4       # calls at once: a 15-minute talk has ~300-600 unique words
 
 # --- rules -----------------------------------------------------------------
 
@@ -161,23 +162,36 @@ def ai_map(words: List[str], generate=None) -> Dict[str, str]:
     if generate is None:
         import llm_chain
         generate = lambda prompt: llm_chain.generate_json(prompt, _Pairs, label="hinglish")
-    out = {}
-    for i in range(0, len(words), BATCH):
-        chunk = words[i:i + BATCH]
+    chunks = [words[i:i + BATCH] for i in range(0, len(words), BATCH)]
+
+    def one(chunk):
         try:
             parsed, _cost = generate(PROMPT.format(words="\n".join(chunk)))
         except Exception as e:
             print(f"⚠️ [hinglish] AI romanizing failed ({type(e).__name__}: {str(e)[:120]}); "
                   f"using the built-in rules for {len(chunk)} words", flush=True)
-            continue
-        wanted = set(chunk)
+            return {}
+        wanted, got = set(chunk), {}
         for pair in (parsed or {}).get("pairs") or []:
             hindi = str(pair.get("hindi", "")).strip()
             roman = str(pair.get("roman", "")).strip()
             # One plain word back for one word in; anything else is not trusted.
             if hindi in wanted and roman and not DEVANAGARI.search(roman) \
                     and len(roman.split()) <= 2 and len(roman) <= 4 * len(hindi) + 4:
-                out[hindi] = roman
+                got[hindi] = roman
+        return got
+
+    out = {}
+    if len(chunks) == 1:
+        out.update(one(chunks[0]))
+        return out
+    # The batches are independent: sent together, the whole pass takes as
+    # long as one call instead of one call per batch (it sits between the
+    # transcript and the moment picker, so every job waits for it).
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=min(PARALLEL, len(chunks))) as pool:
+        for got in pool.map(one, chunks):
+            out.update(got)
     return out
 
 

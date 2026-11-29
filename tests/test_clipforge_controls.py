@@ -250,6 +250,31 @@ def test_romanizer_survives_a_dead_ai():
     assert out["segments"][0]["words"][0]["word"] == " kuch"
 
 
+def test_romanizer_sends_batches_together_and_keeps_each_answer():
+    import threading
+    import time as _time
+    words = ["क" * (1 + i % 5) + "म" * (i // 5) for i in range(250)]
+    assert len(set(words)) == 250
+    live, peak, lock = [0], [0], threading.Lock()
+
+    def gen(prompt):
+        chunk = prompt.split("Words:\n", 1)[1].split("\n")
+        with lock:
+            live[0] += 1
+            peak[0] = max(peak[0], live[0])
+        _time.sleep(0.05)
+        with lock:
+            live[0] -= 1
+        if chunk[0] == words[100]:
+            raise RuntimeError("503 UNAVAILABLE")   # one batch fails: only it uses rules
+        return {"pairs": [{"hindi": w, "roman": f"r{len(w)}"} for w in chunk]}, None
+
+    out = hinglish.ai_map(words, generate=gen)
+    assert peak[0] > 1                                   # sent at the same time
+    assert set(out) == set(words[:100] + words[200:])    # the failed batch is left to rules
+    assert len(words) > hinglish.BATCH
+
+
 def test_prompts_name_hinglish():
     import main
     assert "Hinglish" in main.prompt_language({"language": "hi", "script": "latin"})
@@ -458,7 +483,8 @@ def test_job_log_drops_library_chatter_only(monkeypatch):
              "I0000 00:00:1795970893.341452 678 gl_context_egl.cc:85] Successfully",
              "\x1b[KDownloading https://github.com/ultralytics/assets/x.pt 5%",
              "Analyzing Scenes:  40%|####      | 4/10", "[12.04s -> 14.30s] Kyunki jab",
-             "Warning: You are sending unauthenticated requests to the HF Hub."]
+             "Warning: You are sending unauthenticated requests to the HF Hub.",
+             "WARNING: [youtube] [pot:bgutil:http] Error reaching GET http://127.0.0.1:4416/ping"]
     keep = ["⚠️ Gemini transient error (attempt 1/3)", "WARNING: [youtube] n challenge solving failed",
             "ERROR: [youtube] abc: Video unavailable", "✅ Clip 1 ready: x.mp4",
             "Detected language 'en', 234 segments", "[download] Download completed"]
