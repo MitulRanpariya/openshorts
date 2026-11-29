@@ -144,3 +144,32 @@ def test_wsl_setup_tunes_the_gpu_config_with_known_keys(cfg):
 def test_launcher_offers_verify_and_update():
     for cmd in ("verify)", "update)", "want_gpu", "gpu_lib_path", "requirements-gpu.lock"):
         assert cmd in LAUNCHER
+
+
+def test_started_services_survive_the_callers_session_ending(tmp_path):
+    # WSL ends every process left in a wsl.exe call's session when the call
+    # returns: "start" must leave the app in sessions of its own, with PID
+    # files that name the services themselves.
+    spawn = re.search(r"^spawn\(\) \{.*?^\}", LAUNCHER, re.S | re.M).group(0)
+    lib = tmp_path / "spawn.sh"
+    lib.write_text(f'RUN="{tmp_path}"\n{spawn}\n')
+    sidfile = tmp_path / "sid"
+    subprocess.run(["setsid", "bash", "-c",
+                    f'echo $$ >"{sidfile}"; source "{lib}"; spawn svc "{tmp_path}" sleep 60'],
+                   check=True, timeout=20)
+    subprocess.run(["pkill", "-TERM", "-s", sidfile.read_text().strip()])
+    pid = int((tmp_path / "svc.pid").read_text())
+    try:
+        import time
+        time.sleep(0.5)
+        assert Path(f"/proc/{pid}").exists(), "the service died with the caller's session"
+        assert Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")[0] == b"sleep"
+        assert int(Path(f"/proc/{pid}/stat").read_text().split(")")[1].split()[3]) == pid  # own session
+    finally:
+        subprocess.run(["kill", str(pid)])
+
+
+def test_launcher_starts_both_services_through_spawn():
+    code = "\n".join(ln for ln in LAUNCHER.splitlines() if not ln.lstrip().startswith("#"))
+    assert "spawn backend " in code and "spawn frontend " in code
+    assert not re.search(r"nohup [^\n]*&\s*$", code, re.M)   # no bare background nohup left

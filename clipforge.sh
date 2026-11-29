@@ -45,6 +45,21 @@ alive() {
   [[ -z "$cwd" || "$cwd" == "$ROOT" || "$cwd" == "$ROOT"/* ]]
 }
 
+# Start a service detached from whoever ran "start": its own session (setsid),
+# no terminal input. WSL ends every process left in a "wsl.exe" call's session
+# when that call returns, so without this the app stops right after "start"
+# (the Windows launcher runs it that way). bash writes its own PID and then
+# execs the service, so the PID file names the service itself.
+spawn() {   # spawn <name> <dir> <command...>
+  local name=$1 dir=$2; shift 2
+  local detach=(); command -v setsid >/dev/null && detach=(setsid)
+  rm -f "$RUN/$name.pid"
+  (cd "$dir" && exec ${detach[@]+"${detach[@]}"} bash -c 'echo $$ >"$0"; exec nohup "$@"' \
+      "$RUN/$name.pid" "$@") >"$RUN/$name.log" 2>&1 </dev/null &
+  for _ in $(seq 1 50); do [[ -s "$RUN/$name.pid" ]] && return 0; sleep 0.1; done
+  echo "$name did not start"; return 1
+}
+
 # nvidia-smi on PATH, or where WSL2 puts the Windows driver's copy.
 nvidia_smi() {
   if command -v nvidia-smi >/dev/null; then command -v nvidia-smi
@@ -134,9 +149,8 @@ cmd_start() {
   else
     bp=$(free_port "${BACKEND_PORT:-8000}")
     local libs; libs=$(gpu_lib_path)
-    LD_LIBRARY_PATH="${libs}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
-      nohup "$VENV/bin/uvicorn" app:app --host 127.0.0.1 --port "$bp" >"$RUN/backend.log" 2>&1 &
-    echo $! >"$RUN/backend.pid"
+    spawn backend "$ROOT" env LD_LIBRARY_PATH="${libs}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+      "$VENV/bin/uvicorn" app:app --host 127.0.0.1 --port "$bp"
     echo "$bp" >"$RUN/backend.port"
     for _ in $(seq 1 90); do
       curl -sf "http://127.0.0.1:$bp/api/config" >/dev/null && break
@@ -148,13 +162,14 @@ cmd_start() {
     fp=$(cat "$RUN/frontend.port")
   else
     fp=$(free_port "${FRONTEND_PORT:-5175}")
-    # exec: the recorded PID is vite itself, so stop ends the listener and not a wrapper.
-    (cd "$ROOT/dashboard" && VITE_PROXY_TARGET="http://127.0.0.1:$bp" \
-      exec nohup node node_modules/vite/bin/vite.js --host 127.0.0.1 --port "$fp" --strictPort \
-      >"$RUN/frontend.log" 2>&1) &
-    echo $! >"$RUN/frontend.pid"
+    spawn frontend "$ROOT/dashboard" env VITE_PROXY_TARGET="http://127.0.0.1:$bp" \
+      node node_modules/vite/bin/vite.js --host 127.0.0.1 --port "$fp" --strictPort
     echo "$fp" >"$RUN/frontend.port"
-    sleep 3
+    for _ in $(seq 1 60); do
+      curl -sf -o /dev/null "http://127.0.0.1:$fp/" && break
+      alive frontend || { echo "Dashboard failed to start:"; tail -20 "$RUN/frontend.log"; exit 1; }
+      sleep 1
+    done
   fi
   echo "Backend : http://127.0.0.1:$bp   (API docs: /docs)"
   echo "Open    : http://127.0.0.1:$fp/#app"
