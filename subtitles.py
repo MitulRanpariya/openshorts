@@ -407,7 +407,61 @@ POPULAR_PRESETS = ("default", "hormozi", "mrbeast", "karaoke", "pill", "boxed",
 # and button UI (clipping guides put the caption centre ~60-68% down).
 CAPTION_POSITIONS = ("bottom", "lower", "middle", "top")
 LOWER_MARGIN_V = 86
-CAPTION_SCALE_RANGE = (60, 160)  # percent of the preset's own size
+CAPTION_SCALE_RANGE = (30, 160)  # percent of the preset's own size
+
+# A position can also be a number: where the middle of the caption line sits,
+# in percent of the frame height from the top ("88" = near the bottom edge).
+# The named ones as numbers, for the dashboard's slider.
+CAPTION_Y_RANGE = (4, 96)
+CAPTION_POSITION_Y = {"top": 14, "middle": 50, "lower": 66, "bottom": 80}
+
+
+def caption_y(position):
+    """The percent a numeric position stands for (clamped to CAPTION_Y_RANGE),
+    or None when it is a name or nothing ("82", 82.5 and "82%" all count)."""
+    if isinstance(position, bool) or position is None:
+        return None
+    try:
+        value = float(str(position).strip().rstrip("%"))
+    except ValueError:
+        return None
+    if value != value or value in (float("inf"), float("-inf")):
+        return None
+    lo, hi = CAPTION_Y_RANGE
+    return max(lo, min(hi, value))
+
+
+def is_caption_position(value):
+    """A named position or a number in CAPTION_Y_RANGE (what /api/process takes)."""
+    name = str(value or "").strip().lower()
+    if name in CAPTION_POSITIONS:
+        return True
+    try:
+        number = float(name.rstrip("%"))
+    except ValueError:
+        return False
+    lo, hi = CAPTION_Y_RANGE
+    return lo <= number <= hi
+
+
+def _placement(alignment, font_size, margin_v):
+    """(ASS alignment, MarginV) for a caption position at PlayResY 288.
+
+    A number puts the middle of the (one) caption line at that percent of the
+    height: anchored at the bottom in the lower half and at the top in the
+    upper half, so the margin stays small and the text never jumps as the
+    slider crosses the middle."""
+    y = caption_y(alignment)
+    if y is not None:
+        half_line = font_size * 0.6
+        if y >= 50:
+            return 2, max(0, round(288 * (1 - y / 100) - half_line))
+        return 8, max(0, round(288 * y / 100 - half_line))
+    name = str(alignment).lower()
+    align = {'top': 8, 'middle': 5, 'bottom': 2, 'lower': 2}.get(name, 2)
+    if name == 'lower':
+        margin_v = max(_clamp_number(margin_v, 0, 200, SAFE_MARGIN_V), LOWER_MARGIN_V)
+    return align, int(_clamp_number(margin_v, 0, 200, SAFE_MARGIN_V))
 
 # Characters per line at font size 44, per font (Anton is condensed,
 # Montserrat wide). Mirrors lineBudget in SubtitleModal.jsx.
@@ -587,17 +641,16 @@ def generate_ass(transcript, clip_start, clip_end, output_path,
     bold: False draws the face at its own weight (Poppins Medium stays medium).
     emphasis / emphasis_color: words (any case, punctuation ignored) drawn in
     emphasis_color while they are not the active word — the keyword accent.
-    alignment "lower": bottom, raised out of the platforms' bottom UI.
+    alignment "lower": bottom, raised out of the platforms' bottom UI; a
+    number (or numeric string): the line's middle at that percent of the
+    height from the top (caption_y).
     """
     # Match the SRT burn path: PlayResY 288 keeps font sizes consistent.
     final_fontsize = int(_clamp_number(fontsize, 10, 200, 16) * 0.85)
     if final_fontsize < 10:
         final_fontsize = 10
 
-    align_map = {'top': 8, 'middle': 5, 'bottom': 2, 'lower': 2}
-    ass_alignment = align_map.get(str(alignment).lower(), 2)
-    if str(alignment).lower() == 'lower':
-        margin_v = max(_clamp_number(margin_v, 0, 200, SAFE_MARGIN_V), LOWER_MARGIN_V)
+    ass_alignment, margin_v = _placement(alignment, final_fontsize, margin_v)
     if uppercase:
         lowercase = False
     bold_flag = 1 if bold else 0
@@ -819,6 +872,8 @@ def resolve_caption_style(preset=None, scale=None, position=None, base=None):
     pos = str(position or "").strip().lower()
     if pos in CAPTION_POSITIONS:
         style["alignment"] = pos
+    elif caption_y(pos) is not None:
+        style["alignment"] = f"{caption_y(pos):g}"
     return style
 
 
@@ -898,21 +953,28 @@ def subtitles_filter(srt_path, alignment=2, fontsize=16,
                      border_color="#000000", border_width=2,
                      bg_color="#000000", bg_opacity=0.0):
     """The -vf string burn_subtitles uses (also fed to hooks.add_hook_to_video)."""
-    # Position mapping
-    ass_alignment = 2
-    align_lower = str(alignment).lower()
-    if align_lower == 'top':
-        ass_alignment = 6
-    elif align_lower == 'middle':
-        ass_alignment = 10
-    elif align_lower == 'bottom':
-        ass_alignment = 2
-
     # Font size scaling for ASS virtual resolution (PlayResY=288 default)
     # For vertical 1080x1920 video, we need larger text for readability
     final_fontsize = int(_clamp_number(fontsize, 10, 200, 16) * 0.85)
     if final_fontsize < 10:
         final_fontsize = 10
+
+    # Position mapping (force_style takes the legacy SSA numbers: 6 top,
+    # 10 middle, 2 bottom). A numeric position goes through _placement.
+    ass_alignment = 2
+    margin_v = SAFE_MARGIN_V
+    align_lower = str(alignment).lower()
+    if caption_y(alignment) is not None:
+        align, margin_v = _placement(alignment, final_fontsize, margin_v)
+        ass_alignment = 6 if align == 8 else 2
+    elif align_lower == 'top':
+        ass_alignment = 6
+    elif align_lower == 'middle':
+        ass_alignment = 10
+    elif align_lower in ('bottom', 'lower'):
+        ass_alignment = 2
+        if align_lower == 'lower':
+            margin_v = LOWER_MARGIN_V
 
     safe_font_name = _sanitize_font_name(font_name)
     bg_opacity = _clamp_number(bg_opacity, 0.0, 1.0, 0.0)
@@ -947,7 +1009,7 @@ def subtitles_filter(srt_path, alignment=2, fontsize=16,
         f"BorderStyle={border_style},"
         f"Outline={outline_width},"
         f"Shadow=0,"
-        f"MarginV={SAFE_MARGIN_V},"
+        f"MarginV={margin_v},"
         f"Bold=1"
     )
 

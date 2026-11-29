@@ -6,8 +6,9 @@ import {
   useVideoConfig,
   spring,
   interpolate,
+  staticFile,
 } from "remotion";
-import type { HookConfig } from "../lib/types";
+import type { HookConfig, HookTextLook } from "../lib/types";
 import {
   notoSerifFontFace,
   montserratFontFace,
@@ -43,6 +44,29 @@ interface HookLook {
   pills?: boolean;
 }
 
+// The text looks' extra typefaces (hooks.HOOK_FONTS), all bundled.
+const extraFontFaces = [
+  ["Bangers-Regular", "Bangers-Regular.ttf", 400],
+  ["BebasNeue-Regular", "BebasNeue-Regular.ttf", 400],
+  ["Poppins-SemiBold", "Poppins-SemiBold.ttf", 600],
+]
+  .map(
+    ([family, file, weight]) =>
+      `@font-face{font-family:'${family}';src:url('${staticFile(`fonts/${file}`)}') format('truetype');font-weight:${weight};}`,
+  )
+  .join("");
+
+/** Where a hook sits: a name, or its middle at a percent of the height. */
+function positionFor(position: HookConfig["position"]): React.CSSProperties {
+  const n = Number(position);
+  if (position !== "" && position !== null && Number.isFinite(n)) {
+    return { top: `${n}%`, bottom: "auto", transform: "translateY(-50%)" };
+  }
+  return POSITION_STYLE[position as string] ?? POSITION_STYLE.top;
+}
+
+// The box-less text looks (caption, bold, mrbeast, neon, clean, yellow_text)
+// arrive resolved in config.look (lib/hookStyles), drawn by TextLook below.
 const HOOK_LOOKS: Record<string, HookLook> = {
   pill: { box: "rgba(255, 255, 255, 0.98)", text: "#000000", outlinePx: 0, shadow: false, pills: true },
   classic: { box: "rgba(255, 255, 255, 0.94)", text: "#000000", outlinePx: 0, shadow: true },
@@ -59,7 +83,7 @@ export const HookOverlay: React.FC<HookOverlayProps> = ({ config }) => {
 
   return (
     <AbsoluteFill>
-      <style>{notoSerifFontFace + montserratFontFace + antonFontFace}</style>
+      <style>{notoSerifFontFace + montserratFontFace + antonFontFace + extraFontFaces}</style>
       <Sequence from={0} durationInFrames={displayFrames} layout="none">
         <HookBox config={config} displayFrames={displayFrames} />
       </Sequence>
@@ -75,7 +99,7 @@ interface HookBoxProps {
 const HookBox: React.FC<HookBoxProps> = ({ config, displayFrames }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
-  const scale = SIZE_SCALE[config.size] ?? 1.0;
+  const scale = config.scale ? config.scale / 100 : SIZE_SCALE[config.size] ?? 1.0;
 
   // Entrance animation
   let animOpacity = 1;
@@ -124,8 +148,24 @@ const HookBox: React.FC<HookBoxProps> = ({ config, displayFrames }) => {
     });
   }
 
-  const positionStyle = POSITION_STYLE[config.position] ?? POSITION_STYLE.top;
+  const positionStyle = positionFor(config.position);
   const look = HOOK_LOOKS[config.style ?? "pill"] ?? HOOK_LOOKS.pill;
+  const animation = {
+    opacity: animOpacity,
+    transform: `scale(${animScale}) translateY(${animTranslateY}px)`,
+  };
+
+  if (config.look?.text) {
+    return (
+      <div style={{ position: "absolute", left: 0, right: 0, display: "flex",
+                    justifyContent: "center", ...positionStyle }}>
+        <div style={{ ...animation, maxWidth: "90%", textAlign: "center" }}>
+          <TextLook look={config.look} text={config.text}
+                    fontSize={Math.round(1080 * 0.9 * config.look.factor * scale)} />
+        </div>
+      </div>
+    );
+  }
 
   // Typeface and size as hooks.py: the chosen font, else the style's own;
   // font size = factor x the 90%-of-width box.
@@ -220,5 +260,47 @@ const HookBox: React.FC<HookBoxProps> = ({ config, displayFrames }) => {
         </span>
       </div>
     </div>
+  );
+};
+
+/** A box-less hook (hooks.py _draw_text_look): outline, soft shadow or
+ * glow, and the accent colour from the second sentence on. */
+const TextLook: React.FC<{ look: HookTextLook; text: string; fontSize: number }> = ({
+  look,
+  text,
+  fontSize,
+}) => {
+  const stroke = look.outline ? Math.max(1, Math.round(fontSize * look.outline)) : 0;
+  const shadows: string[] = [];
+  if (look.glow) shadows.push(`0 0 ${fontSize * 0.25}px ${look.glow}`, `0 0 ${fontSize * 0.5}px ${look.glow}`);
+  if (look.shadow) shadows.push(`0 ${fontSize * 0.06}px ${fontSize * 0.14}px rgba(0,0,0,0.7)`);
+  let accented = false;
+  const words = text.split(/\s+/).filter(Boolean).map((w) => {
+    const out = { w, accent: accented };
+    if (/[.!?:]["'”’)]*$/.test(w)) accented = true;
+    return out;
+  });
+  return (
+    <span
+      style={{
+        fontFamily: look.family,
+        fontWeight: look.weight,
+        fontSize,
+        color: look.color,
+        lineHeight: 1.12,
+        textTransform: look.upper ? "uppercase" : undefined,
+        WebkitTextStroke: stroke ? `${stroke}px #000000` : undefined,
+        paintOrder: "stroke fill",
+        textShadow: shadows.length ? shadows.join(", ") : undefined,
+        wordBreak: "break-word",
+      }}
+    >
+      {words.map((x, i) => (
+        <React.Fragment key={i}>
+          <span style={x.accent && look.accent ? { color: look.accent } : undefined}>{x.w}</span>
+          {i < words.length - 1 ? " " : ""}
+        </React.Fragment>
+      ))}
+    </span>
   );
 };

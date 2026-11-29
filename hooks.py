@@ -37,7 +37,51 @@ HOOK_FONTS = {
     "montserrat": (PILL_FONT_PATH, 0.064),
     "anton": (os.path.join(FONT_DIR, "Anton-Regular.ttf"), 0.08),
     "serif": (FONT_PATH, 0.05),
+    "bangers": (os.path.join(FONT_DIR, "Bangers-Regular.ttf"), 0.082),
+    "bebas": (os.path.join(FONT_DIR, "BebasNeue-Regular.ttf"), 0.094),
+    "poppins": (os.path.join(FONT_DIR, "Poppins-SemiBold.ttf"), 0.062),
 }
+# Caption font names (subtitles.CAPTION_PRESETS font_name) -> HOOK_FONTS key,
+# for the "caption" look that matches the clip's captions.
+CAPTION_FONT_KEYS = {"Anton": "anton", "Impact": "anton", "Montserrat ExtraBold": "montserrat",
+                     "Bangers": "bangers", "Bebas Neue": "bebas", "Poppins SemiBold": "poppins",
+                     "Poppins Medium": "poppins", "Poppins Black": "poppins"}
+# Hook text in Devanagari (a Hindi title) has no glyphs in the Latin fonts.
+DEVANAGARI_FONTS = ("/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf",
+                    "/usr/local/share/fonts/openshorts/NotoSansDevanagari-Bold.ttf")
+_DEVANAGARI_RE = re.compile("[\u0900-\u097F]")
+
+# Where a numeric hook position puts the middle of the hook (percent of the
+# height from the top), and the named spots as numbers for the slider.
+HOOK_Y_RANGE = (4, 92)
+HOOK_POSITION_Y = {"top": 16, "center": 50, "bottom": 74}
+DEFAULT_JOB_POSITION = str(HOOK_POSITION_Y["top"])
+
+
+def hook_y(position):
+    """The percent a numeric position stands for (clamped), else None."""
+    if isinstance(position, bool) or position is None:
+        return None
+    try:
+        value = float(str(position).strip().rstrip("%"))
+    except ValueError:
+        return None
+    if value != value or value in (float("inf"), float("-inf")):
+        return None
+    lo, hi = HOOK_Y_RANGE
+    return max(lo, min(hi, value))
+
+
+def is_hook_position(value):
+    name = str(value or "").strip().lower()
+    if name in ("auto", "top", "center", "bottom"):
+        return True
+    try:
+        number = float(name.rstrip("%"))
+    except ValueError:
+        return False
+    lo, hi = HOOK_Y_RANGE
+    return lo <= number <= hi
 
 # Codepoint ranges NotoSerif has no glyphs for (would render as tofu boxes).
 _EMOJI_RE = re.compile(
@@ -223,6 +267,172 @@ HOOK_STYLES = {
     "outline_yellow": {"box": (0, 0, 0, 0),  "text": (255, 214, 0),   "outline": ((0, 0, 0), 8), "shadow": False},
 }
 
+# Text looks: no box, drawn like a caption (outline / soft shadow / glow), so
+# the hook belongs to the same short as its captions. ``accent``: the second
+# sentence on ("...now. Here's why.") in that colour, the two-tone title look.
+# Outline width is a share of the font size, so it holds at any hook size.
+TEXT_LOOKS = {
+    # Matches the clip's own captions: their font, colours, outline, case.
+    "caption": {"font": "anton", "text": (255, 255, 255), "accent": (255, 229, 0),
+                "outline": ((0, 0, 0), 0.07), "shadow": True, "upper": True, "match": True},
+    "bold": {"font": "anton", "text": (255, 255, 255), "accent": (255, 229, 0),
+             "outline": ((0, 0, 0), 0.08), "shadow": True, "upper": True},
+    "mrbeast": {"font": "bangers", "text": (255, 255, 255), "accent": (255, 215, 0),
+                "outline": ((0, 0, 0), 0.11), "shadow": True, "upper": True},
+    "neon": {"font": "bebas", "text": (255, 255, 255), "accent": (0, 240, 255),
+             "outline": ((0, 0, 0), 0.04), "glow": (0, 240, 255), "upper": True},
+    "clean": {"font": "poppins", "text": (255, 255, 255), "accent": None,
+              "outline": None, "shadow": True, "upper": False},
+    "yellow_text": {"font": "montserrat", "text": (255, 229, 0), "accent": None,
+                    "outline": ((0, 0, 0), 0.09), "shadow": True, "upper": True},
+}
+for _name, _look in TEXT_LOOKS.items():
+    HOOK_STYLES[_name] = {"box": (0, 0, 0, 0), "text": _look["text"], "outline": None,
+                          "shadow": False, "text_look": _name}
+DEFAULT_JOB_STYLE = "caption"
+
+
+def _hex_rgb(value, fallback):
+    digits = str(value or "").lstrip("#")
+    if len(digits) == 6 and all(c in "0123456789abcdefABCDEF" for c in digits):
+        return tuple(int(digits[i:i + 2], 16) for i in (0, 2, 4))
+    return fallback
+
+
+def text_look(name, caption_style=None):
+    """The TEXT_LOOKS entry for ``name``; "caption" takes the font, colours,
+    outline and case of ``caption_style`` (a resolved caption style or a
+    clip's ``caption_style`` record) when one is given."""
+    look = dict(TEXT_LOOKS.get(name) or TEXT_LOOKS[DEFAULT_JOB_STYLE])
+    if not look.get("match") or not caption_style:
+        return look
+    cs = caption_style
+    look["font"] = CAPTION_FONT_KEYS.get(str(cs.get("font_name") or ""), look["font"])
+    look["text"] = _hex_rgb(cs.get("font_color"), look["text"])
+    accent = _hex_rgb(cs.get("highlight_color"), look["accent"])
+    look["accent"] = None if accent == look["text"] else accent
+    try:
+        border = float(cs.get("border_width") or 0)
+        units = max(10.0, float(cs.get("font_size") or 40))
+    except (TypeError, ValueError):
+        border, units = 2.0, 40.0
+    if border > 0:
+        look["outline"] = (_hex_rgb(cs.get("border_color"), (0, 0, 0)),
+                           min(0.12, max(0.04, 1.6 * border / units)))
+    else:
+        look["outline"] = None
+    look["shadow"] = bool(cs.get("shadow")) or not border
+    look["upper"] = bool(cs.get("uppercase")) and not cs.get("lowercase")
+    if str(cs.get("effect") or "") == "glow":
+        look["glow"] = accent
+    return look
+
+
+def _accent_flags(lines):
+    """Per word of the wrapped ``lines``: True from the second sentence on."""
+    flags, seen_end = [], False
+    for line in lines:
+        row = []
+        for word in line.split(" "):
+            row.append(seen_end)
+            if word.rstrip("\"'”’)").endswith((".", "!", "?", ":")):
+                seen_end = True
+        flags.append(row)
+    return flags   # a one-sentence hook stays one colour (all False)
+
+
+_SENTENCE_RE = re.compile(r"(?<=[.!?:])\s+")
+
+
+def _balanced_lines(text, greedy, draw, font, emoji_font, max_width):
+    """Lines for a box-less hook: one sentence per line when every sentence
+    fits, else the greedy wrap re-flowed to lines of even width (same line
+    count), so a lone last word never hangs under a full line. A manual
+    newline in the text keeps the greedy wrap."""
+    if "\n" in text.strip() or len(greedy) < 2:
+        return greedy
+    width = lambda ln: _measure_width(draw, ln, font, emoji_font)
+    sentences = [x.strip() for x in _SENTENCE_RE.split(text.strip()) if x.strip()]
+    if 1 < len(sentences) <= 3 and all(width(x) <= max_width for x in sentences):
+        return sentences
+    words = text.split()
+    if any(width(w) > max_width for w in words):
+        return greedy
+
+    def wrap(limit):
+        out, cur = [], []
+        for w in words:
+            if cur and width(" ".join(cur + [w])) > limit:
+                out.append(" ".join(cur))
+                cur = [w]
+            else:
+                cur.append(w)
+        if cur:
+            out.append(" ".join(cur))
+        return out
+
+    lo, hi = max(width(w) for w in words), max_width
+    best = wrap(hi)
+    for _ in range(12):
+        mid = (lo + hi) / 2
+        trial = wrap(mid)
+        if len(trial) <= len(best):
+            best, hi = trial, mid
+        else:
+            lo = mid
+    return best
+
+
+def _draw_text_look(lines, font, emoji_font, font_size, look, output_image_path):
+    """Box-less hook: each line centred, outline, soft shadow or glow under it,
+    and the accent colour from the second sentence on."""
+    from PIL import ImageFilter as _Filter
+
+    lines = [ln for ln in lines if ln.strip()] or [" "]
+    probe = ImageDraw.Draw(Image.new('RGBA', (1, 1)))
+    top, bottom = probe.textbbox((0, 0), "ÁÉÍÓÚÑgjpqy", font=font)[1::2]
+    line_h = int((bottom - top) * 1.12)
+    outline = look.get("outline")
+    stroke = max(1, round(font_size * outline[1])) if outline else 0
+    pad = stroke + int(font_size * 0.35)
+    space = probe.textlength(" ", font=font)
+    widths = [_measure_width(probe, ln, font, emoji_font) for ln in lines]
+    canvas_w = int(max(widths)) + 2 * pad
+    canvas_h = line_h * len(lines) + 2 * pad
+    flags = _accent_flags(lines)
+    accent = look.get("accent")
+
+    def paint(target, fill_for, with_stroke):
+        draw = ImageDraw.Draw(target)
+        for i, (ln, w) in enumerate(zip(lines, widths)):
+            x = (canvas_w - w) / 2
+            y = pad + i * line_h - top
+            for j, word in enumerate(ln.split(" ")):
+                fill = fill_for(flags[i][j] if j < len(flags[i]) else False)
+                _draw_mixed(target, draw, (x, y), word, font, emoji_font, fill=fill,
+                            outline=(outline[0], stroke) if (outline and with_stroke) else None)
+                x += _measure_width(draw, word, font, emoji_font) + space
+
+    img = Image.new('RGBA', (canvas_w, canvas_h), (0, 0, 0, 0))
+    glow = look.get("glow")
+    if glow:
+        halo = Image.new('RGBA', img.size, (0, 0, 0, 0))
+        paint(halo, lambda _a: tuple(glow) + (255,), True)
+        halo = halo.filter(_Filter.GaussianBlur(max(2, font_size * 0.12)))
+        img.alpha_composite(halo)
+        img.alpha_composite(halo)
+    if look.get("shadow"):
+        shade = Image.new('RGBA', img.size, (0, 0, 0, 0))
+        paint(shade, lambda _a: (0, 0, 0, 170), bool(outline))
+        shade = shade.filter(_Filter.GaussianBlur(max(2, font_size * 0.07)))
+        offset = Image.new('RGBA', img.size, (0, 0, 0, 0))
+        offset.alpha_composite(shade, (0, max(2, int(font_size * 0.06))))
+        img.alpha_composite(offset)
+    paint(img, lambda accented: tuple(accent if (accented and accent) else look["text"]) + (255,),
+          True)
+    img.save(output_image_path)
+    return output_image_path, canvas_w, canvas_h
+
 
 def _draw_pills(lines, font, emoji_font, font_size, box_fill, text_fill, output_image_path):
     """One rounded box per line, stacked and centred (the "pill" style).
@@ -255,15 +465,20 @@ def _draw_pills(lines, font, emoji_font, font_size, box_fill, text_fill, output_
 
 
 def create_hook_image(text, target_width, output_image_path="hook_overlay.png", font_scale=1.0, style="pill",
-                      font=None):
+                      font=None, caption_style=None):
     """
     Generates a hook overlay image using pixel-based wrapping.
     target_width: The max width the box should occupy (e.g. 85% of video)
-    style: one of HOOK_STYLES (pill/classic/dark/yellow/red/outline/outline_yellow)
+    style: one of HOOK_STYLES (pill/classic/dark/yellow/red/outline/outline_yellow,
+      or a box-less TEXT_LOOKS one: caption/bold/mrbeast/neon/clean/yellow_text)
+    caption_style: the clip's caption look, which the "caption" look copies.
     """
     download_font_if_needed()
 
     look = HOOK_STYLES.get(style, HOOK_STYLES["pill"])
+    tlook = text_look(look["text_look"], caption_style) if look.get("text_look") else None
+    if tlook and tlook.get("upper"):
+        text = text.upper()
     box_fill = look["box"]
     text_fill = look["text"]
     outline = look["outline"]
@@ -283,7 +498,11 @@ def create_hook_image(text, target_width, output_image_path="hook_overlay.png", 
     # A chosen typeface (HOOK_FONTS key) wins; otherwise the style's own
     # (pill -> Montserrat, the rest -> Noto Serif, as they always rendered).
     default_font = "montserrat" if look.get("font") == PILL_FONT_PATH else "serif"
+    if tlook:
+        default_font = tlook["font"]
     font_path, size_factor = HOOK_FONTS.get(font or default_font, HOOK_FONTS[default_font])
+    if _DEVANAGARI_RE.search(text):
+        font_path = next((f for f in DEVANAGARI_FONTS if os.path.exists(f)), font_path)
     base_font_size = int(target_width * size_factor)
     font_size = int(base_font_size * font_scale)
     
@@ -349,6 +568,9 @@ def create_hook_image(text, target_width, output_image_path="hook_overlay.png", 
     if pills:
         return _draw_pills(lines, font, emoji_font, font_size, box_fill, text_fill,
                            output_image_path)
+    if tlook:
+        lines = _balanced_lines(text, lines, draw, font, emoji_font, max_text_width)
+        return _draw_text_look(lines, font, emoji_font, font_size, tlook, output_image_path)
 
     # Recalculate true width/height
     max_line_width = 0
@@ -430,7 +652,8 @@ def create_hook_image(text, target_width, output_image_path="hook_overlay.png", 
     return output_image_path, canvas_w, canvas_h
 
 def _auto_place(video_path, text, target_box_width, hook_filename, font_scale, style, font,
-                video_width, video_height, duration, ranges, has_captions, first_dims):
+                video_width, video_height, duration, ranges, has_captions, first_dims,
+                caption_style=None, caption_band=None):
     """position='auto': pick the height (and, only if every height covers a
     face, a smaller text) with hook_placement. Returns {"image": (path, w, h),
     "y_px", "y", "scale"}, or None to fall back to the legacy top spot (no
@@ -442,7 +665,8 @@ def _auto_place(video_path, text, target_box_width, hook_filename, font_scale, s
     if ranges is None:
         ranges = _layouts.read(video_path)
     ranges = _layouts.normalise(ranges)
-    bands = hook_placement.caption_bands(ranges, 0.0, window_end, has_captions)
+    bands = hook_placement.caption_bands(ranges, 0.0, window_end, has_captions,
+                                         bottom_band=caption_band)
     # A WIDE picture floats in blur: keep the hook in the blur when it fits,
     # and only fall back to the caption-only rule when it does not.
     pictures = hook_placement.content_bands(ranges, 0.0, window_end)
@@ -456,7 +680,8 @@ def _auto_place(video_path, text, target_box_width, hook_filename, font_scale, s
     def measure(rel):
         if rel not in dims:
             _, w, h = create_hook_image(text, target_box_width, hook_filename,
-                                        font_scale=font_scale * rel, style=style, font=font)
+                                        font_scale=font_scale * rel, style=style, font=font,
+                                        caption_style=caption_style)
             dims[rel] = (w, h)
         w, h = dims[rel]
         return w / video_width, h / video_height
@@ -474,7 +699,8 @@ def _auto_place(video_path, text, target_box_width, hook_filename, font_scale, s
         return None
     # The temp PNG holds the last size measured: render the chosen one again.
     _, w, h = create_hook_image(text, target_box_width, hook_filename,
-                                font_scale=font_scale * rel, style=style, font=font)
+                                font_scale=font_scale * rel, style=style, font=font,
+                                caption_style=caption_style)
     n_faces = sum(len(f) for f in frames)
     print(f"   🎯 Hook placement: y={y:.2f} scale={rel:g} face cover={cost:.2f} "
           f"({n_faces} faces in {len(frames)} frames, bands={bands})")
@@ -482,15 +708,30 @@ def _auto_place(video_path, text, target_box_width, hook_filename, font_scale, s
             "y": round(y, 3), "scale": rel}
 
 
+def _caption_band(caption_style):
+    """(top, bottom) the clip's caption line covers, as shares of the height,
+    when it was moved to a numeric position; None = the default bottom band."""
+    if not caption_style:
+        return None
+    import subtitles as _subs
+    y = _subs.caption_y(caption_style.get("position", caption_style.get("alignment")))
+    if y is None:
+        return None
+    return (max(0.0, y / 100 - 0.08), min(1.0, y / 100 + 0.08))
+
+
 def add_hook_to_video(video_path, text, output_path, position="top", font_scale=1.0, duration=None, style="pill",
                       also=None, font=None, layout_ranges=None, has_captions=True,
-                      mark=None):
+                      mark=None, caption_style=None):
     """
     Overlays text hook onto video.
-    position: 'top', 'center', 'bottom', or 'auto' (hook_placement: off the
-      faces in the hook's window and off the caption bands; what the job
-      pipeline and an editor left on "auto" use). An explicit top/center/
+    position: 'top', 'center', 'bottom', 'auto' (hook_placement: off the
+      faces in the hook's window and off the caption bands), or a number:
+      the middle of the hook at that percent of the height from the top
+      (hook_y; what the jobs use, top by default). An explicit top/center/
       bottom is drawn exactly where it always was.
+    caption_style: the clip's caption look. The "caption" style copies it,
+      and "auto" keeps off a caption line moved away from the bottom.
     layout_ranges / has_captions: only read by 'auto', to know where the
       captions sit (seam on SPLIT stretches, bottom elsewhere). None reads
       the clip's own ``.layout.json`` sidecar.
@@ -542,12 +783,14 @@ def add_hook_to_video(video_path, text, output_path, position="top", font_scale=
     
     try:
         img_path, box_w, box_h = create_hook_image(text, target_box_width, hook_filename, font_scale=font_scale, style=style,
-                                                       font=font)
+                                                       font=font, caption_style=caption_style)
         placed = None
         if position == "auto":
             placed = _auto_place(video_path, text, target_box_width, hook_filename, font_scale,
                                  style, font, video_width, video_height, duration,
-                                 layout_ranges, has_captions, (box_w, box_h))
+                                 layout_ranges, has_captions, (box_w, box_h),
+                                 caption_style=caption_style,
+                                 caption_band=_caption_band(caption_style))
             if placed:
                 img_path, box_w, box_h = placed["image"]
 
@@ -556,6 +799,9 @@ def add_hook_to_video(video_path, text, output_path, position="top", font_scale=
         
         if placed:
             overlay_y = placed["y_px"]
+        elif hook_y(position) is not None:
+            middle = int(round(video_height * hook_y(position) / 100))
+            overlay_y = max(0, min(video_height - box_h, middle - box_h // 2))
         elif position == "center":
             overlay_y = (video_height - box_h) // 2
         elif position == "bottom":

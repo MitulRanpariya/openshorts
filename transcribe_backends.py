@@ -304,6 +304,41 @@ def _whisper_device():
     return "cpu" if _whisper_force_cpu else get_whisper_config()["device"]
 
 
+def transcribe_language():
+    """(language Whisper is told, romanize to Hinglish) from TRANSCRIBE_LANGUAGE:
+    "" / auto -> (None, False): Whisper detects it; "hinglish" -> ("hi", True);
+    a language code ("en", "hi", "es") -> (code, False)."""
+    raw = os.environ.get("TRANSCRIBE_LANGUAGE", "").strip().lower()
+    if raw in ("hinglish", "hi-latn", "hindi-roman", "roman-hindi"):
+        return "hi", True
+    if re.fullmatch(r"[a-z]{2,3}", raw) and raw != "auto":
+        return raw, False
+    return None, False
+
+
+def whisper_batch_size():
+    """Segments decoded at once (faster-whisper BatchedInferencePipeline):
+    WHISPER_BATCH_SIZE, default 8 on a GPU (2-4x faster) and off on the CPU."""
+    raw = os.environ.get("WHISPER_BATCH_SIZE", "").strip()
+    if raw:
+        try:
+            return max(0, int(raw))
+        except ValueError:
+            return 0
+    return 0 if _whisper_device() == "cpu" else 8
+
+
+_batched = {"key": None, "pipe": None}
+
+
+def _batched_pipeline(model):
+    if _batched["key"] is not model:
+        from faster_whisper import BatchedInferencePipeline
+        _batched["pipe"] = BatchedInferencePipeline(model=model)
+        _batched["key"] = model
+    return _batched["pipe"]
+
+
 def _run_whisper_once(media_path, **params):
     # A CPU decode keeps the host slot: the process still holds its CUDA
     # context (~825 MB) until it exits, so the slot still stands for memory
@@ -317,7 +352,20 @@ def _run_whisper_once(media_path, **params):
     # being dropped underneath it.
     with gate:
         model, _device = _get_whisper_model()
-        segments, info = model.transcribe(media_path, **params)
+        batch = whisper_batch_size()
+        segments = info = None
+        if batch:
+            try:
+                segments, info = _batched_pipeline(model).transcribe(
+                    media_path, batch_size=batch, **params)
+            except Exception as e:
+                # Anything the batched pipeline cannot do (an older model
+                # build, memory) falls back to the one-at-a-time decode.
+                print(f"⚠️ [ASR] batched transcription unavailable ({type(e).__name__}: "
+                      f"{str(e)[:120]}); decoding one segment at a time", flush=True)
+                segments = None
+        if segments is None:
+            segments, info = model.transcribe(media_path, **params)
         progress = _TranscribeProgress(getattr(info, "duration", 0))
         materialized = []
         for segment in segments:
@@ -377,7 +425,11 @@ def run_whisper_transcription(media_path, **params):
 
 
 def _transcribe_with_whisper(media_path):
-    segments, info = run_whisper_transcription(media_path, **WHISPER_TRANSCRIBE_PARAMS)
+    params = dict(WHISPER_TRANSCRIBE_PARAMS)
+    language, _romanize = transcribe_language()
+    if language:
+        params["language"] = language
+    segments, info = run_whisper_transcription(media_path, **params)
 
     out_segments = []
     text_parts = []
@@ -1040,6 +1092,21 @@ def _parakeet_gets_another_try(error):
 
 
 def transcribe_media(media_path):
+    """Transcribe with the configured backend, falling back to whisper; in
+    the language the job asked for (TRANSCRIBE_LANGUAGE), romanized when it
+    asked for Hinglish."""
+    transcript = _transcribe_media(media_path)
+    _language, romanize = transcribe_language()
+    if romanize and transcript:
+        import hinglish
+        try:
+            transcript = hinglish.romanize_transcript(transcript)
+        except Exception as e:  # captions in Devanagari beat no captions
+            print(f"⚠️ [hinglish] romanizing failed ({type(e).__name__}: {e})", flush=True)
+    return transcript
+
+
+def _transcribe_media(media_path):
     """Transcribe with the configured backend, falling back to whisper."""
     # Silent videos (AI-generated clips, muted screen recordings) have no audio
     # stream; every ASR backend then crashes deep inside libav with an opaque
@@ -1051,6 +1118,11 @@ def transcribe_media(media_path):
             "speech, so it needs a video with audio.")
 
     backend = os.environ.get("TRANSCRIBE_BACKEND", "whisper").strip().lower()
+    language, _romanize = transcribe_language()
+    if backend == "parakeet" and language and language not in PARAKEET_LANGS:
+        print(f"🎙️ [ASR] the job asked for '{language}', which parakeet does not cover "
+              f"— straight to whisper", flush=True)
+        backend = "whisper"
 
     if backend == "parakeet":
         for attempt in (1, 2):

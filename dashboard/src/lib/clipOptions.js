@@ -7,20 +7,20 @@
 
 export const CATEGORIES = [
     { id: 'auto', label: 'Auto', icon: '✨', blurb: 'Let the AI judge the video as it is.' },
-    { id: 'podcast', label: 'Podcast / Interview', icon: '🎙️', blurb: 'Hot takes, stories, guest confessions.', seconds: [20, 60], captionPreset: 'hormozi', hookStyle: 'pill' },
-    { id: 'business', label: 'Business / Finance', icon: '💰', blurb: 'Numbers, frameworks, money mistakes.', seconds: [30, 60], captionPreset: 'hormozi', hookStyle: 'yellow' },
-    { id: 'motivation', label: 'Motivation', icon: '🔥', blurb: 'Quotable lines, emotional peaks.', seconds: [15, 45], captionPreset: 'karaoke', hookStyle: 'dark' },
-    { id: 'education', label: 'Education', icon: '🧠', blurb: 'Aha facts, myth-busts, how-to steps.', seconds: [30, 60], captionPreset: 'ali', hookStyle: 'pill' },
-    { id: 'spiritual', label: 'Spiritual', icon: '🕉️', blurb: 'Teachings, scripture, testimonies.', seconds: [25, 60], captionPreset: 'karaoke', hookStyle: 'classic' },
-    { id: 'comedy', label: 'Comedy / Stand-up', icon: '😂', blurb: 'Self-contained bits, big laughs.', seconds: [20, 50], captionPreset: 'mrbeast', hookStyle: 'yellow' },
-    { id: 'gaming', label: 'Gaming / Streamer', icon: '🎮', blurb: 'Clutches, fails, rage, reactions.', seconds: [15, 40], captionPreset: 'neon', hookStyle: 'outline_yellow' },
-    { id: 'irl', label: 'IRL / Just Chatting', icon: '📱', blurb: 'Chat moments, confrontations.', seconds: [15, 40], captionPreset: 'mrbeast', hookStyle: 'outline_yellow' },
-    { id: 'sports', label: 'Sports', icon: '⚽', blurb: 'Big plays, calls, celebrations.', seconds: [10, 35], captionPreset: 'mrbeast', hookStyle: 'red' },
-    { id: 'tech', label: 'Tech / AI', icon: '🤖', blurb: 'Demos, capabilities, hot takes.', seconds: [20, 50], captionPreset: 'ali', hookStyle: 'dark' },
-    { id: 'news', label: 'News / Commentary', icon: '📰', blurb: 'Heated exchanges, rebuttals.', seconds: [20, 60], captionPreset: 'boxed', hookStyle: 'red' },
-    { id: 'reaction', label: 'Reaction', icon: '😮', blurb: 'The reactor’s peak moment.', seconds: [15, 35], captionPreset: 'mrbeast', hookStyle: 'yellow' },
-    { id: 'vlog', label: 'Vlog / Lifestyle', icon: '🎒', blurb: 'Story beats, reveals, travel.', seconds: [20, 45], captionPreset: 'gadzhi', hookStyle: 'pill' },
-    { id: 'music', label: 'Music / Performance', icon: '🎵', blurb: 'Drops, vocal runs, the chorus.', seconds: [15, 35], captionPreset: 'karaoke', hookStyle: 'dark' },
+    { id: 'podcast', label: 'Podcast / Interview', icon: '🎙️', blurb: 'Hot takes, stories, guest confessions.', seconds: [20, 60], captionPreset: 'hormozi', hookStyle: 'caption' },
+    { id: 'business', label: 'Business / Finance', icon: '💰', blurb: 'Numbers, frameworks, money mistakes.', seconds: [30, 60], captionPreset: 'hormozi', hookStyle: 'caption' },
+    { id: 'motivation', label: 'Motivation', icon: '🔥', blurb: 'Quotable lines, emotional peaks.', seconds: [15, 45], captionPreset: 'karaoke', hookStyle: 'caption' },
+    { id: 'education', label: 'Education', icon: '🧠', blurb: 'Aha facts, myth-busts, how-to steps.', seconds: [30, 60], captionPreset: 'ali', hookStyle: 'caption' },
+    { id: 'spiritual', label: 'Spiritual', icon: '🕉️', blurb: 'Teachings, scripture, testimonies.', seconds: [25, 60], captionPreset: 'karaoke', hookStyle: 'caption' },
+    { id: 'comedy', label: 'Comedy / Stand-up', icon: '😂', blurb: 'Self-contained bits, big laughs.', seconds: [20, 50], captionPreset: 'mrbeast', hookStyle: 'caption' },
+    { id: 'gaming', label: 'Gaming / Streamer', icon: '🎮', blurb: 'Clutches, fails, rage, reactions.', seconds: [15, 40], captionPreset: 'neon', hookStyle: 'caption' },
+    { id: 'irl', label: 'IRL / Just Chatting', icon: '📱', blurb: 'Chat moments, confrontations.', seconds: [15, 40], captionPreset: 'mrbeast', hookStyle: 'caption' },
+    { id: 'sports', label: 'Sports', icon: '⚽', blurb: 'Big plays, calls, celebrations.', seconds: [10, 35], captionPreset: 'mrbeast', hookStyle: 'caption' },
+    { id: 'tech', label: 'Tech / AI', icon: '🤖', blurb: 'Demos, capabilities, hot takes.', seconds: [20, 50], captionPreset: 'ali', hookStyle: 'caption' },
+    { id: 'news', label: 'News / Commentary', icon: '📰', blurb: 'Heated exchanges, rebuttals.', seconds: [20, 60], captionPreset: 'boxed', hookStyle: 'caption' },
+    { id: 'reaction', label: 'Reaction', icon: '😮', blurb: 'The reactor’s peak moment.', seconds: [15, 35], captionPreset: 'mrbeast', hookStyle: 'caption' },
+    { id: 'vlog', label: 'Vlog / Lifestyle', icon: '🎒', blurb: 'Story beats, reveals, travel.', seconds: [20, 45], captionPreset: 'gadzhi', hookStyle: 'caption' },
+    { id: 'music', label: 'Music / Performance', icon: '🎵', blurb: 'Drops, vocal runs, the chorus.', seconds: [15, 35], captionPreset: 'karaoke', hookStyle: 'caption' },
 ];
 
 // Browser preview of each server preset. css: the font as the browser has it
@@ -43,14 +43,26 @@ export const JOB_CAPTION_PRESETS = [
 
 export const POPULAR_COUNT = 10; // the first ten above are the most copied looks
 
+// Shortcuts for the caption height slider (subtitles.CAPTION_POSITION_Y:
+// where the middle of the caption line sits, % of the height from the top).
 export const CAPTION_POSITIONS = [
-    { value: 'lower', label: 'safe lower' },
-    { value: 'bottom', label: 'bottom' },
-    { value: 'middle', label: 'middle' },
-    { value: 'top', label: 'top' },
+    { value: 14, label: 'top', name: 'top' },
+    { value: 50, label: 'middle', name: 'middle' },
+    { value: 66, label: 'safe lower', name: 'lower' },
+    { value: 80, label: 'bottom', name: 'bottom' },
+    { value: 90, label: 'very bottom' },
 ];
+export const CAPTION_Y = { min: 4, max: 96 };
 
-export const CAPTION_SCALE = { min: 60, max: 160, step: 5 };
+// A stored/sent position (a name or a number) as the slider's number.
+export function captionY(position) {
+    const named = CAPTION_POSITIONS.find((p) => p.name === position);
+    if (named) return named.value;
+    const n = Number(position);
+    return Number.isFinite(n) ? Math.min(CAPTION_Y.max, Math.max(CAPTION_Y.min, n)) : 66;
+}
+
+export const CAPTION_SCALE = { min: 30, max: 160, step: 5 };
 
 // Each font under its file name and under the name the server's caption
 // styles use (subtitles.CAPTION_PRESETS font_name), so either previews right.

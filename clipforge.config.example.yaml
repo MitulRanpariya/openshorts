@@ -72,6 +72,9 @@ transcription:
   whisper_model: ""        # small (default) | medium | large-v3-turbo (best captions)
   whisper_device: ""       # cpu | cuda
   whisper_compute: ""      # int8 (CPU) | float16 (GPU)
+  language: ""             # auto (default) | en | hi | hinglish (Hindi written in Roman
+                           #   letters, "kuch bhi nahi") | any Whisper language code
+  batch_size:              # GPU: segments transcribed at once (default 8; 0 = off)
 
 processing:
   max_concurrent_jobs:     # CPU-only laptop: 1
@@ -90,13 +93,26 @@ render:
   music_duck_db: 12        # how much quieter the music bed gets with voice focus (dB)
   polish: true             # keyword-coloured captions + subtle finishing grade (contrast,
                            #   colour, sharpness) on every clip
+  max_fps: auto            # auto = 30 fps for talking categories (podcast, education...),
+                           #   source rate (60) for gaming/sports/music; 30 | 60 | 0 (= source)
 
 captions:
   # Defaults the dashboard pre-selects; each job can pick its own before generating.
   preset: ""               # default | hormozi | mrbeast | karaoke | pill | boxed | ali |
                            #   gadzhi | neon | oneword | lime | clean | cine ("" = category's)
-  size:                    # percent of the style's size, 60-160 (empty = 100)
-  position: ""             # lower (safe zone) | bottom | middle | top
+  size:                    # percent of the style's size, 30-160 (empty = 100)
+  position: ""             # lower (safe zone) | bottom | middle | top, or a number:
+                           #   the caption line's middle at that % of the height
+                           #   from the top (4-96, e.g. 88 = near the bottom edge)
+
+hooks:
+  # The AI hook title burned on top of each clip (dashboard defaults).
+  style: ""                # caption (matches the captions, default) | bold | mrbeast |
+                           #   neon | clean | yellow_text | outline | outline_yellow |
+                           #   pill | classic | dark | yellow | red (the boxed ones)
+  position: ""             # % of the height from the top for the hook's middle (4-92,
+                           #   default 16 = top), or auto (off faces and captions)
+  size:                    # percent, 50-160 (empty = 100)
 
 branding:
   # Your own packaging around every excerpt (dashboard "Finish" button, or

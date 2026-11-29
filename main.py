@@ -38,6 +38,7 @@ import gemini_worker
 import hook_grounding
 import layout_picker
 import llm_backend
+import llm_chain
 import clip_boundaries
 import source_map
 import yt_account
@@ -60,6 +61,15 @@ warnings.filterwarnings("ignore", category=UserWarning, module='google.protobuf'
 
 # Load environment variables
 load_dotenv()
+# LLM_1_API_KEY ... without GEMINI_API_KEY: the first Gemini slot stands in
+# (a job started outside the server, e.g. from the command line).
+if not os.environ.get("GEMINI_API_KEY"):
+    try:
+        import llm_chain as _chain
+        if _chain.primary_gemini_key():
+            os.environ["GEMINI_API_KEY"] = _chain.primary_gemini_key()
+    except Exception:
+        pass
 
 # --- Constants ---
 ASPECT_RATIO = 9 / 16
@@ -1074,6 +1084,16 @@ def _content_block(error_text):
     return None
 
 
+def _download_fps_cap():
+    """The highest frame rate worth downloading for this job (CUT_MAX_FPS,
+    with room for 29.97/30), or 0 when it renders at the source's rate."""
+    try:
+        cap = float(os.environ.get("CUT_MAX_FPS", "0") or 0)
+    except ValueError:
+        return 0
+    return int(cap) + 1 if cap > 0 else 0
+
+
 def download_youtube_video(url, output_dir=".", on_audio=None, allow_paid=True,
                            cap_minutes=None, route_out=None, use_cache=False):
     """Download ``url`` with only public addresses resolvable (ssrf_guard): the
@@ -1105,7 +1125,9 @@ def download_youtube_video(url, output_dir=".", on_audio=None, allow_paid=True,
                     path, title = _download_youtube_video(
                         url, output_dir, on_audio=on_audio, allow_paid=allow_paid,
                         cap_minutes=cap_minutes, route_out=route, may_wait=True)
-                if source_cache.is_whole_free_download(route):
+                # A rate-capped download (30 fps) is not the whole source:
+                # a later 60 fps job must not take it from the cache.
+                if source_cache.is_whole_free_download(route) and not _download_fps_cap():
                     source_cache.store(url, path, title)
                 return path, title
     route = {"winner": "cache", "paid_bytes": 0, "attempts": []}
@@ -1254,6 +1276,14 @@ def _download_youtube_video(url, output_dir=".", on_audio=None, allow_paid=True,
     # DIRECT attempt too, so with DIRECT_FIRST=1 (which serves most downloads)
     # every YouTube source arrived at 720p and, since the reframe inherits the
     # source height, 80% of delivered clips came out 406x720 (audited 25-jul-2026).
+    # A job that renders at a capped frame rate (CUT_MAX_FPS: 30 for talking
+    # categories) prefers a stream at that rate, but never at a lower
+    # resolution: the sort puts resolution first and the rate only breaks the
+    # tie (a 1080p60-only video still comes at 1080p60 and is halved at the
+    # cut; asking for fps<=30 outright fetched it at 720p).
+    fps_cap = _download_fps_cap()
+    rate_sort = {'format_sort': ['res', f'fps:{fps_cap}']} if fps_cap else {}
+
     def _hd_fmt_for(capped):
         if capped:
             return ('bestvideo[vcodec^=avc1][height<=720][ext=mp4]+bestaudio[ext=m4a]/'
@@ -1397,6 +1427,7 @@ def _download_youtube_video(url, output_dir=".", on_audio=None, allow_paid=True,
         dl_opts = {
             **_base_opts(extractor_args, proxy, cookies),
             'format': fmt,
+            **rate_sort,
             'outtmpl': os.path.join(output_dir, f'{sanitized}.%(ext)s'),
             'merge_output_format': 'mp4', 'overwrites': True,
             'progress_hooks': [_progress_hook],
@@ -1883,24 +1914,40 @@ def auto_hook_clip(clip_path, clip, captions=None, mark=False):
     text = (clip.get('viral_hook_text') or '').strip()
     if not text:
         return None
-    style = os.environ.get("AUTO_HOOK_STYLE", "pill")
     try:
         seconds = float(os.environ.get("AUTO_HOOK_SECONDS", "5"))
     except ValueError:
         seconds = 5.0
     try:
+        import hooks as _hooks
         from hooks import add_hook_to_video, HOOK_STYLES
+        style = os.environ.get("AUTO_HOOK_STYLE", "").strip() or _hooks.DEFAULT_JOB_STYLE
         if style not in HOOK_STYLES:
-            style = "pill"
+            style = _hooks.DEFAULT_JOB_STYLE
+        # A number = the middle of the hook at that percent of the height
+        # (the top by default); "auto" = off the faces and the captions
+        # (hook_placement, the layout ranges say where the captions sit).
+        position = os.environ.get("AUTO_HOOK_POSITION", "").strip().lower() \
+            or _hooks.DEFAULT_JOB_POSITION
+        if not _hooks.is_hook_position(position):
+            position = _hooks.DEFAULT_JOB_POSITION
+        try:
+            scale = min(1.6, max(0.5, float(os.environ.get("AUTO_HOOK_SCALE", "") or 100) / 100))
+        except ValueError:
+            scale = 1.0
+        # The "caption" look copies the captions this clip gets.
+        import subtitles as _subs
+        caption_look = job_caption_style() or _subs.AUTO_CAPTION_STYLE
         output_dir = os.path.dirname(clip_path)
         out_path = os.path.join(
             output_dir, f"hooked_{int(time.time())}_{os.path.basename(clip_path)}")
-        # "auto": off the speaker's face and off the captions (hook_placement);
-        # the layout ranges say where the captions sit (the seam on SPLIT).
-        config = {"text": text, "style": style, "position": "auto",
+        config = {"text": text, "style": style, "position": position,
                   "duration_seconds": seconds}
-        place = {"position": "auto", "layout_ranges": clip.get('layout_ranges'),
-                 "has_captions": bool(captions)}
+        if scale != 1.0:
+            config["scale"] = round(scale * 100)
+        place = {"position": position, "layout_ranges": clip.get('layout_ranges'),
+                 "has_captions": bool(captions), "font_scale": scale,
+                 "caption_style": caption_look}
 
         def note(result):
             if isinstance(result, dict) and result.get("y") is not None:
@@ -2735,6 +2782,17 @@ _OVERLOAD_TOKENS = gemini_worker.OVERLOAD_TOKENS
 gemini_fallback_models = gemini_worker.fallback_models
 
 
+def prompt_language(transcript):
+    """The transcript's language as the prompts name it. Hinglish (Hindi
+    written in Roman letters, TRANSCRIBE_LANGUAGE=hinglish) is spelled out,
+    so titles and hooks come back the way the captions read."""
+    language = str((transcript or {}).get('language') or 'unknown')
+    if (transcript or {}).get('script') == 'latin' and language == 'hi':
+        return ("Hinglish (Hindi written in Roman/Latin letters, the way Indians type on "
+                "Instagram/WhatsApp; never Devanagari)")
+    return language
+
+
 def _overload_rounds():
     """How many times an overloaded stage goes round all its models before
     the job gives up (GEMINI_OVERLOAD_ROUNDS), and the pause between rounds."""
@@ -2750,10 +2808,15 @@ def _overload_rounds():
 
 
 def _run_gemini_stage(client, model_name, prompt, schema):
-    """_run_gemini_stage_on ``model_name``; when Gemini is still overloaded
-    after its retries, the same stage on each fallback model in turn, and the
-    whole round again after a pause (Google's "high demand" spells last
-    minutes, and a job in the background can wait them out)."""
+    """_run_gemini_stage_on ``model_name``; when Gemini is overloaded, the
+    same stage on each fallback model in turn (straight after the first busy
+    answer: a "high demand" spell lasts minutes, so retrying the same model
+    only costs time), and the whole round again after a pause.
+
+    With numbered providers (LLM_1_*, LLM_2_* ...) the chain answers
+    instead, in the user's order (llm_chain.generate_json)."""
+    if llm_chain.configured():
+        return llm_chain.generate_json(prompt, schema, label="clip selection")
     rounds, pause = _overload_rounds()
     last = None
     for round_no in range(1, rounds + 1):
@@ -2762,7 +2825,9 @@ def _run_gemini_stage(client, model_name, prompt, schema):
                   f"{round_no}/{rounds}.")
             time.sleep(pause)
         try:
-            return _run_gemini_stage_on(client, model_name, prompt, schema)
+            return _run_gemini_stage_on(
+                client, model_name, prompt, schema,
+                busy_fails_fast=bool(gemini_fallback_models(model_name)))
         except gemini_worker.GeminiBlockedError:
             raise
         except Exception as e:
@@ -2772,7 +2837,8 @@ def _run_gemini_stage(client, model_name, prompt, schema):
         for fallback in gemini_fallback_models(model_name):
             print(f"⚠️ {model_name} is overloaded; trying {fallback} for this step.")
             try:
-                return _run_gemini_stage_on(client, fallback, prompt, schema, max_attempts=2)
+                return _run_gemini_stage_on(client, fallback, prompt, schema, max_attempts=2,
+                                            busy_fails_fast=True)
             except gemini_worker.GeminiBlockedError:
                 raise
             except Exception as e2:
@@ -2785,7 +2851,8 @@ def _run_gemini_stage(client, model_name, prompt, schema):
     raise last
 
 
-def _run_gemini_stage_on(client, model_name, prompt, schema, max_attempts=3):
+def _run_gemini_stage_on(client, model_name, prompt, schema, max_attempts=3,
+                         busy_fails_fast=False):
     """One schema-enforced model call with transient-error backoff.
     Returns (parsed_dict, cost_analysis).
 
@@ -2834,6 +2901,10 @@ def _run_gemini_stage_on(client, model_name, prompt, schema, max_attempts=3):
                 'timed out', 'Timeout', 'DEADLINE_EXCEEDED',
                 'validation error'))
             if attempt == max_attempts or not transient:
+                raise
+            if busy_fails_fast and not use_local and gemini_worker.is_overload(e):
+                # A backup model is waiting: switch now instead of 5 + 10 s
+                # of retries on a model that is busy for minutes.
                 raise
             wait = 5 * (2 ** (attempt - 1))
             who = "LLM server" if use_local else "Gemini"
@@ -2893,8 +2964,15 @@ def get_viral_clips(transcript_result, video_duration, viewer_clips=None):
     stream's own viewers clipped. They are shown to both passes on the windows
     that hold them, and the hottest windows are guaranteed a shortlist slot.
     """
-    language = str(transcript_result.get('language') or 'unknown')
-    if llm_backend.active():
+    language = prompt_language(transcript_result)
+    if llm_chain.configured():
+        # LLM_1_*, LLM_2_* ...: the chain picks who answers each call, in
+        # order, moving on when one is busy or out of quota (llm_chain.py).
+        client = None
+        model_name = "chain"
+        print("\U0001f916  Analyzing with: " + " → ".join(llm_chain.describe())
+              + " (2-pass: score → detail)...")
+    elif llm_backend.active():
         # Self-hosted text model: no Google key needed for this stage.
         client = None
         model_name = llm_backend.model_name()

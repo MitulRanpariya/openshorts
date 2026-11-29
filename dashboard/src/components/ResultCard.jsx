@@ -580,7 +580,7 @@ export default function ResultCard({ clip, index, jobId, durable, uploadPostKey,
                 body: JSON.stringify({
                     job_id: jobId,
                     clip_index: index,
-                    position: options.position,
+                    position: String(options.position),
                     font_size: options.fontSize,
                     font_name: options.fontName,
                     font_color: options.fontColor,
@@ -675,7 +675,8 @@ export default function ResultCard({ clip, index, jobId, durable, uploadPostKey,
                     text: payload.text,
                     position: payload.position,
                     size: payload.size,
-                    style: payload.style || 'pill',
+                    scale: payload.scale ?? null,
+                    style: payload.style || 'caption',
                     font: payload.font || null,
                     duration_seconds: payload.remotion?.displayDurationSec ?? null,
                     input_filename: serverVideoFile
@@ -1497,6 +1498,8 @@ export default function ResultCard({ clip, index, jobId, durable, uploadPostKey,
                 hasCaptions={!!activeLayers.subtitles || /(^|_)subtitled_/.test(serverVideoFile || '')}
                 serverRender={hasServerBurns}
                 burnedHook={burnedHook}
+                burnedConfig={burnedHook ? clip.auto_hook : null}
+                captionStyle={clip.caption_style || null}
                 onRemove={burnedHook ? handleRemoveHook : null}
             />
 

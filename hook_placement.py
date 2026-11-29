@@ -88,12 +88,15 @@ def face_cost(rect, frames):
     return total / len(frames)
 
 
-def caption_bands(ranges, window_start, window_end, has_captions=True):
+def caption_bands(ranges, window_start, window_end, has_captions=True, bottom_band=None):
     """The caption bands the hook must stay off during its window.
     ``ranges`` is the clip's layout_ranges: SPLIT stretches put captions on
-    the seam, everything else (or no sidecar at all) at the bottom."""
+    the seam, everything else (or no sidecar at all) at the bottom.
+    ``bottom_band``: where the captions sit outside SPLIT stretches when the
+    job moved them (a numeric caption position), instead of BOTTOM_CAPTIONS."""
     if not has_captions:
         return []
+    bottom = tuple(bottom_band) if bottom_band else BOTTOM_CAPTIONS
     bands = set()
     covered = 0.0
     for r in ranges or []:
@@ -105,10 +108,10 @@ def caption_bands(ranges, window_start, window_end, has_captions=True):
         if e <= s:
             continue
         covered += e - s
-        bands.add(SEAM_CAPTIONS if layout == "split" else BOTTOM_CAPTIONS)
+        bands.add(SEAM_CAPTIONS if layout == "split" else bottom)
     # Any part of the window no range describes keeps the default captions.
     if covered < (window_end - window_start) - 1e-3:
-        bands.add(BOTTOM_CAPTIONS)
+        bands.add(bottom)
     return sorted(bands)
 
 

@@ -708,7 +708,7 @@ function App() {
           body: JSON.stringify({
             job_id: jobId,
             clip_index: i,
-            position: options.position,
+            position: String(options.position),
             font_size: options.fontSize,
             font_name: options.fontName,
             font_color: options.fontColor,
@@ -1309,6 +1309,11 @@ function App() {
         // 100% = as designed (the category may size its look, e.g. gaming 85%).
         caption_size: data.captionSize && data.captionSize !== 100 ? data.captionSize : null,
         caption_position: data.captionPosition || null,
+        // Hook size (%) and height (% from the top, or 'auto' = off faces).
+        auto_hook_size: data.autoHook && data.hookSize && data.hookSize !== 100 ? data.hookSize : null,
+        auto_hook_position: data.autoHook ? (data.hookPosition || null) : null,
+        // What the video speaks ('auto' = Whisper detects it).
+        language: data.language && data.language !== 'auto' ? data.language : null,
       };
 
       if (data.type === 'url') {

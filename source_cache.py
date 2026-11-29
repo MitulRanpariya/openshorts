@@ -302,7 +302,11 @@ def store(url, path, title):
 
 
 def _backend():
-    return os.environ.get("TRANSCRIBE_BACKEND", "").strip().lower() or "default"
+    """The ASR tag a cached transcript must match: the backend, and the
+    language the job forced (a Hinglish transcript is not an English one)."""
+    backend = os.environ.get("TRANSCRIBE_BACKEND", "").strip().lower() or "default"
+    language = os.environ.get("TRANSCRIBE_LANGUAGE", "").strip().lower()
+    return backend if language in ("", "auto") else f"{backend}:{language}"
 
 
 def fetch_transcript(url, duration):

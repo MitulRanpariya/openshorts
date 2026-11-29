@@ -51,7 +51,7 @@ CATEGORIES: dict[str, dict] = {
     "podcast": {
         "label": "Podcast / Interview", "icon": "🎙️",
         "blurb": "Hot takes, stories with a turn, guest confessions.",
-        "seconds": (20, 60), "hook_style": "pill", "caption_preset": "hormozi",
+        "seconds": (20, 60), "hook_style": "caption", "caption_preset": "hormozi",
         "audio": "voice", "voice_focus": "auto", "endings": "sentence", "punch_in": True,
         "weights": {"hook": 0.24, "stands_alone": 0.24, "payoff": 0.20,
                     "value": 0.12, "emotion": 0.10, "ending": 0.10},
@@ -68,7 +68,7 @@ CATEGORIES: dict[str, dict] = {
     "business": {
         "label": "Business / Finance", "icon": "💰",
         "blurb": "Numbers, frameworks, money mistakes, contrarian advice.",
-        "seconds": (30, 60), "hook_style": "yellow", "caption_preset": "hormozi",
+        "seconds": (30, 60), "hook_style": "caption", "caption_preset": "hormozi",
         "audio": "voice", "voice_focus": "auto", "endings": "sentence", "punch_in": True,
         "weights": {"hook": 0.22, "stands_alone": 0.20, "payoff": 0.20,
                     "value": 0.22, "emotion": 0.06, "ending": 0.10},
@@ -81,7 +81,7 @@ CATEGORIES: dict[str, dict] = {
     "motivation": {
         "label": "Motivation / Self-improvement", "icon": "🔥",
         "blurb": "Quotable lines, emotional peaks, hardship-to-triumph.",
-        "seconds": (15, 45), "hook_style": "dark", "caption_preset": "karaoke",
+        "seconds": (15, 45), "hook_style": "caption", "caption_preset": "karaoke",
         "audio": "voice", "voice_focus": "auto", "endings": "sentence", "punch_in": True,
         "weights": {"hook": 0.24, "stands_alone": 0.22, "payoff": 0.22,
                     "value": 0.08, "emotion": 0.16, "ending": 0.08},
@@ -95,7 +95,7 @@ CATEGORIES: dict[str, dict] = {
     "education": {
         "label": "Education / Explainer", "icon": "🧠",
         "blurb": "Aha facts, myth-busts, one how-to step, analogies.",
-        "seconds": (30, 60), "hook_style": "pill", "caption_preset": "ali",
+        "seconds": (30, 60), "hook_style": "caption", "caption_preset": "ali",
         "audio": "voice", "voice_focus": "auto", "endings": "sentence", "punch_in": True,
         "weights": {"hook": 0.20, "stands_alone": 0.24, "payoff": 0.20,
                     "value": 0.22, "emotion": 0.04, "ending": 0.10},
@@ -108,7 +108,7 @@ CATEGORIES: dict[str, dict] = {
     "spiritual": {
         "label": "Spiritual / Religion", "icon": "🕉️",
         "blurb": "Teaching climaxes, scripture insights, testimonies.",
-        "seconds": (25, 60), "hook_style": "classic", "caption_preset": "karaoke",
+        "seconds": (25, 60), "hook_style": "caption", "caption_preset": "karaoke",
         "audio": "voice", "voice_focus": "auto", "endings": "sentence", "punch_in": False,
         "weights": {"hook": 0.20, "stands_alone": 0.24, "payoff": 0.22,
                     "value": 0.16, "emotion": 0.10, "ending": 0.08},
@@ -121,7 +121,7 @@ CATEGORIES: dict[str, dict] = {
     "comedy": {
         "label": "Comedy / Stand-up", "icon": "😂",
         "blurb": "Self-contained bits, crowd work, big laughs.",
-        "seconds": (20, 50), "hook_style": "yellow", "caption_preset": "mrbeast",
+        "seconds": (20, 50), "hook_style": "caption", "caption_preset": "mrbeast",
         "audio": "ambient", "voice_focus": "off", "endings": "sentence", "punch_in": False,
         "weights": {"hook": 0.18, "stands_alone": 0.24, "payoff": 0.28,
                     "value": 0.02, "emotion": 0.18, "ending": 0.10},
@@ -135,7 +135,7 @@ CATEGORIES: dict[str, dict] = {
     "gaming": {
         "label": "Gaming / Streamer", "icon": "🎮",
         "blurb": "Clutches, fails, scares, rage, improbable plays.",
-        "seconds": (15, 40), "hook_style": "outline_yellow", "caption_preset": "neon",
+        "seconds": (15, 40), "hook_style": "caption", "caption_preset": "neon",
         "caption_scale": 85,
         "audio": "ambient", "voice_focus": "off", "endings": "action", "punch_in": False,
         "weights": {"hook": 0.28, "stands_alone": 0.18, "payoff": 0.28,
@@ -151,7 +151,7 @@ CATEGORIES: dict[str, dict] = {
     "irl": {
         "label": "IRL / Just Chatting", "icon": "📱",
         "blurb": "Chat interactions, confrontations, absurd moments.",
-        "seconds": (15, 40), "hook_style": "outline_yellow", "caption_preset": "mrbeast",
+        "seconds": (15, 40), "hook_style": "caption", "caption_preset": "mrbeast",
         "audio": "ambient", "voice_focus": "off", "endings": "action", "punch_in": False,
         "weights": {"hook": 0.26, "stands_alone": 0.20, "payoff": 0.24,
                     "value": 0.02, "emotion": 0.22, "ending": 0.06},
@@ -164,7 +164,7 @@ CATEGORIES: dict[str, dict] = {
     "sports": {
         "label": "Sports", "icon": "⚽",
         "blurb": "Spectacular plays, legendary calls, celebrations.",
-        "seconds": (10, 35), "hook_style": "red", "caption_preset": "mrbeast",
+        "seconds": (10, 35), "hook_style": "caption", "caption_preset": "mrbeast",
         "caption_scale": 85,
         "audio": "ambient", "voice_focus": "off", "endings": "action", "punch_in": False,
         "weights": {"hook": 0.28, "stands_alone": 0.18, "payoff": 0.30,
@@ -178,7 +178,7 @@ CATEGORIES: dict[str, dict] = {
     "tech": {
         "label": "Tech / AI", "icon": "🤖",
         "blurb": "Demos, surprising capabilities, product hot takes.",
-        "seconds": (20, 50), "hook_style": "dark", "caption_preset": "ali",
+        "seconds": (20, 50), "hook_style": "caption", "caption_preset": "ali",
         "audio": "voice", "voice_focus": "auto", "endings": "sentence", "punch_in": True,
         "weights": {"hook": 0.22, "stands_alone": 0.22, "payoff": 0.20,
                     "value": 0.20, "emotion": 0.06, "ending": 0.10},
@@ -191,7 +191,7 @@ CATEGORIES: dict[str, dict] = {
     "news": {
         "label": "News / Commentary", "icon": "📰",
         "blurb": "Heated exchanges, rebuttals, breaking reveals.",
-        "seconds": (20, 60), "hook_style": "red", "caption_preset": "boxed",
+        "seconds": (20, 60), "hook_style": "caption", "caption_preset": "boxed",
         "audio": "voice", "voice_focus": "auto", "endings": "sentence", "punch_in": False,
         "weights": {"hook": 0.22, "stands_alone": 0.24, "payoff": 0.20,
                     "value": 0.16, "emotion": 0.08, "ending": 0.10},
@@ -205,7 +205,7 @@ CATEGORIES: dict[str, dict] = {
     "reaction": {
         "label": "Reaction", "icon": "😮",
         "blurb": "The reactor's peak moment to what they watch.",
-        "seconds": (15, 35), "hook_style": "yellow", "caption_preset": "mrbeast",
+        "seconds": (15, 35), "hook_style": "caption", "caption_preset": "mrbeast",
         "audio": "ambient", "voice_focus": "off", "endings": "action", "punch_in": False,
         "weights": {"hook": 0.26, "stands_alone": 0.20, "payoff": 0.26,
                     "value": 0.04, "emotion": 0.20, "ending": 0.04},
@@ -218,7 +218,7 @@ CATEGORIES: dict[str, dict] = {
     "vlog": {
         "label": "Vlog / Lifestyle", "icon": "🎒",
         "blurb": "Story beats, reveals, travel moments, day-in-life.",
-        "seconds": (20, 45), "hook_style": "pill", "caption_preset": "gadzhi",
+        "seconds": (20, 45), "hook_style": "caption", "caption_preset": "gadzhi",
         "audio": "ambient", "voice_focus": "auto", "endings": "sentence", "punch_in": False,
         "weights": {"hook": 0.24, "stands_alone": 0.22, "payoff": 0.20,
                     "value": 0.10, "emotion": 0.16, "ending": 0.08},
@@ -231,7 +231,7 @@ CATEGORIES: dict[str, dict] = {
     "music": {
         "label": "Music / Performance", "icon": "🎵",
         "blurb": "The drop, vocal runs, the chorus, crowd moments.",
-        "seconds": (15, 35), "hook_style": "dark", "caption_preset": "karaoke",
+        "seconds": (15, 35), "hook_style": "caption", "caption_preset": "karaoke",
         "audio": "music", "voice_focus": "off", "endings": "action", "punch_in": False,
         "weights": {"hook": 0.26, "stands_alone": 0.18, "payoff": 0.30,
                     "value": 0.02, "emotion": 0.20, "ending": 0.04},
@@ -279,6 +279,18 @@ def brief(category=None) -> str:
 def score_weights(category=None):
     """The editorial weights for the category, or None for the default ones."""
     return profile(category).get("weights")
+
+
+# Genres whose clips keep the source's frame rate (60 fps motion matters);
+# everything else is talking content, rendered at 30 fps: the same look on
+# a phone at half the download, decode and encode (render.max_fps overrides).
+SOURCE_RATE_CATEGORIES = frozenset({"gaming", "sports", "music"})
+TALKING_MAX_FPS = 30
+
+
+def max_fps(category) -> int:
+    """The frame rate a category's clips are rendered at (0 = the source's)."""
+    return 0 if normalise(category) in SOURCE_RATE_CATEGORIES else TALKING_MAX_FPS
 
 
 def job_env(category, explicit=None) -> dict:

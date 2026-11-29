@@ -56,12 +56,15 @@ const EFFECT_TO_ANIMATION = { pop: 'pop', glow: 'word-highlight', highlight: 'ka
 // Font size in the units /api/subtitle takes. S is what every clip ships
 // with (subtitles.AUTO_CAPTION_STYLE font_size 40), so opening the modal and
 // applying never resizes the captions.
+// Font size (server units, PlayResY 288): shortcuts for the slider.
 const SIZE_OPTIONS = [
-    { value: 40, label: 'S' },
-    { value: 44, label: 'M' },
-    { value: 56, label: 'L' },
+    { value: 20, label: 'XS' },
+    { value: 30, label: 'S' },
+    { value: 40, label: 'M' },
+    { value: 52, label: 'L' },
     { value: 70, label: 'XL' },
 ];
+const SIZE_RANGE = { min: 12, max: 90 };
 
 // Characters per line at size 44 (M), per font: Anton is condensed, Montserrat
 // wide. Bigger text gets proportionally fewer. The server also measures the
@@ -74,11 +77,16 @@ const lineBudget = (fontName, fontSize, oneWord) =>
 // there is ~3.85 CSS px in the 1080x1920 preview, measured on burned frames.
 const PREVIEW_PX_PER_UNIT = 3.85;
 
+// Where the middle of the caption line sits, % of the height from the top
+// (subtitles.caption_y): shortcuts for the slider.
 const POSITION_OPTIONS = [
-    { value: 'top', label: 'top' },
-    { value: 'middle', label: 'middle' },
-    { value: 'bottom', label: 'bottom' },
+    { value: 14, label: 'top' },
+    { value: 50, label: 'middle' },
+    { value: 66, label: 'safe lower' },
+    { value: 80, label: 'bottom' },
+    { value: 90, label: 'very bottom' },
 ];
+const POSITION_RANGE = { min: 4, max: 96 };
 
 // Ready-made caption looks burned server-side as karaoke ASS (word highlight):
 // dimmed base text + strong active word, optional glow/pop/box effect.
@@ -127,7 +135,7 @@ const swatchClass = (selected) =>
 export default function SubtitleModal({ isOpen, onClose, onGenerate, onApplyAll, onRemove, isProcessing, videoUrl, jobId, clipIndex, existingHook, bulkCount = 0, bulkProgress }) {
     // Opens on the look the clip already has (the Default preset), so
     // "apply" without touching anything changes nothing.
-    const [position, setPosition] = useState('bottom');
+    const [position, setPosition] = useState(80);
     const [fontSize, setFontSize] = useState(40);
     const [fontName, setFontName] = useState('Anton');
     const [fontColor, setFontColor] = useState('#FFFFFF');
@@ -313,10 +321,7 @@ export default function SubtitleModal({ isOpen, onClose, onGenerate, onApplyAll,
                         <>
                             <video src={videoUrl} className="w-full h-full object-contain opacity-50" muted playsInline />
                             <div className={`absolute w-full px-8 text-center transition-all duration-300 pointer-events-none flex flex-col items-center justify-center
-                                ${position === 'top' ? 'top-20' : ''}
-                                ${position === 'middle' ? 'top-0 bottom-0' : ''}
-                                ${position === 'bottom' ? 'bottom-20' : ''}
-                            `}>
+                            `} style={{ top: `${position}%`, transform: 'translateY(-50%)' }}>
                                 <span style={fallbackPreviewStyle}>
                                     This is how your subtitles<br/>will appear on the video
                                 </span>
@@ -374,26 +379,52 @@ export default function SubtitleModal({ isOpen, onClose, onGenerate, onApplyAll,
                             )}
                         </div>
 
-                        {/* Position Selector */}
+                        {/* Height: anywhere from the top to the bottom edge */}
                         <div>
-                            <p className="eyebrow mb-2">Position</p>
-                            <SegmentedControl
-                                options={POSITION_OPTIONS}
+                            <div className="flex justify-between mb-1">
+                                <span className="eyebrow">Height</span>
+                                <span className="readout">{position}% from top</span>
+                            </div>
+                            <input
+                                type="range" min={POSITION_RANGE.min} max={POSITION_RANGE.max}
                                 value={position}
-                                onChange={setPosition}
-                                size="sm"
+                                onChange={(e) => setPosition(parseInt(e.target.value, 10))}
+                                className="w-full accent-[var(--color-accent)]"
+                                aria-label="caption height"
                             />
+                            <div className="flex flex-wrap gap-1.5 mt-1.5">
+                                {POSITION_OPTIONS.map((o) => (
+                                    <button key={o.label} type="button" onClick={() => setPosition(o.value)}
+                                        className={`px-2 py-0.5 rounded-input border text-[11px] transition-colors
+                                            ${position === o.value ? 'border-[color:var(--color-accent)] text-ink' : 'border-rule2 text-muted hover:border-[color:var(--color-accent)]'}`}>
+                                        {o.label}
+                                    </button>
+                                ))}
+                            </div>
                         </div>
 
                         {/* Size */}
                         <div>
-                            <p className="eyebrow mb-2">Size</p>
-                            <SegmentedControl
-                                options={SIZE_OPTIONS}
+                            <div className="flex justify-between mb-1">
+                                <span className="eyebrow">Size</span>
+                                <span className="readout">{fontSize}</span>
+                            </div>
+                            <input
+                                type="range" min={SIZE_RANGE.min} max={SIZE_RANGE.max}
                                 value={fontSize}
-                                onChange={setFontSize}
-                                size="sm"
+                                onChange={(e) => setFontSize(parseInt(e.target.value, 10))}
+                                className="w-full accent-[var(--color-accent)]"
+                                aria-label="caption size"
                             />
+                            <div className="flex flex-wrap gap-1.5 mt-1.5">
+                                {SIZE_OPTIONS.map((o) => (
+                                    <button key={o.label} type="button" onClick={() => setFontSize(o.value)}
+                                        className={`px-2 py-0.5 rounded-input border text-[11px] transition-colors
+                                            ${fontSize === o.value ? 'border-[color:var(--color-accent)] text-ink' : 'border-rule2 text-muted hover:border-[color:var(--color-accent)]'}`}>
+                                        {o.label}
+                                    </button>
+                                ))}
+                            </div>
                         </div>
 
                         {style === 'karaoke' && (

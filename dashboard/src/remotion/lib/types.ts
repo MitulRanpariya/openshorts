@@ -9,7 +9,8 @@ export interface CaptionWord {
 
 // --- Subtitle config ---
 export type SubtitleAnimation = "none" | "word-highlight" | "pop" | "karaoke";
-export type SubtitlePosition = "top" | "middle" | "bottom";
+/** A name, or the middle of the line at that percent of the height. */
+export type SubtitlePosition = "top" | "middle" | "bottom" | string | number;
 
 export interface SubtitleStyle {
   fontFamily: string;
@@ -44,10 +45,17 @@ export interface SubtitleConfig {
 // --- Hook config ---
 // "auto": the server picks a spot off the faces and the captions (hook_placement.py);
 // the browser preview and render, which cannot see faces, draw it at the top.
-export type HookPosition = "auto" | "top" | "center" | "bottom";
+/** A name, or the middle of the hook at that percent of the height. */
+export type HookPosition = "auto" | "top" | "center" | "bottom" | string | number;
 export type HookSize = "S" | "M" | "L";
 export type HookEntrance = "spring" | "fade" | "slide-up" | "none";
 export type HookStyle =
+  | "caption"
+  | "bold"
+  | "mrbeast"
+  | "neon"
+  | "clean"
+  | "yellow_text"
   | "pill"
   | "classic"
   | "dark"
@@ -56,7 +64,21 @@ export type HookStyle =
   | "outline"
   | "outline_yellow";
 
-export type HookFont = "montserrat" | "anton" | "serif";
+export type HookFont = "montserrat" | "anton" | "serif" | "bangers" | "bebas" | "poppins";
+
+/** lib/hookStyles resolveHookLook + the font's CSS, for the preview. */
+export interface HookTextLook {
+  text: boolean;
+  color: string;
+  accent: string | null;
+  outline: number;
+  shadow?: boolean;
+  glow?: string | null;
+  upper?: boolean;
+  family: string;
+  weight: number;
+  factor: number;
+}
 
 export interface HookConfig {
   text: string;
@@ -65,6 +87,10 @@ export interface HookConfig {
   style?: HookStyle;
   /** montserrat | anton | serif; unset = the style's own typeface. */
   font?: HookFont;
+  /** Size in percent (wins over `size`). */
+  scale?: number;
+  /** A box-less look resolved by lib/hookStyles (text looks only). */
+  look?: HookTextLook;
   entranceAnimation: HookEntrance;
   displayDurationSec: number;
 }
@@ -118,18 +144,20 @@ export const subtitleStyleSchema = z.object({
 
 export const subtitleConfigSchema = z.object({
   captions: z.array(captionWordSchema),
-  position: z.enum(["top", "middle", "bottom"]),
+  position: z.union([z.enum(["top", "middle", "bottom"]), z.string(), z.number()]),
   style: subtitleStyleSchema,
 });
 
 export const hookConfigSchema = z.object({
   text: z.string(),
-  position: z.enum(["auto", "top", "center", "bottom"]),
+  position: z.union([z.enum(["auto", "top", "center", "bottom"]), z.string(), z.number()]),
   size: z.enum(["S", "M", "L"]),
   style: z
-    .enum(["pill", "classic", "dark", "yellow", "red", "outline", "outline_yellow"])
-    .default("pill"),
-  font: z.enum(["montserrat", "anton", "serif"]).optional(),
+    .enum(["caption", "bold", "mrbeast", "neon", "clean", "yellow_text",
+           "pill", "classic", "dark", "yellow", "red", "outline", "outline_yellow"])
+    .default("caption"),
+  font: z.enum(["montserrat", "anton", "serif", "bangers", "bebas", "poppins"]).optional(),
+  scale: z.number().optional(),
   entranceAnimation: z.enum(["spring", "fade", "slide-up", "none"]),
   displayDurationSec: z.number().positive(),
 });

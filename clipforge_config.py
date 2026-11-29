@@ -76,6 +76,8 @@ KEY_MAP: dict[str, str] = {
     "transcription.whisper_model": "WHISPER_MODEL",
     "transcription.whisper_device": "WHISPER_DEVICE",
     "transcription.whisper_compute": "WHISPER_COMPUTE",
+    "transcription.language": "TRANSCRIBE_LANGUAGE",
+    "transcription.batch_size": "WHISPER_BATCH_SIZE",
     # Processing / machine sizing
     "processing.max_concurrent_jobs": "MAX_CONCURRENT_JOBS",
     "processing.clip_workers": "CLIP_WORKERS",
@@ -89,10 +91,14 @@ KEY_MAP: dict[str, str] = {
     "render.voice_focus": "VOICE_FOCUS",
     "render.music_duck_db": "MUSIC_DUCK_DB",
     "render.polish": "CLIP_POLISH",
+    "render.max_fps": "CLIP_MAX_FPS",
     # Defaults the dashboard pre-selects (each job can still pick its own)
     "captions.preset": "AUTO_CAPTION_PRESET",
     "captions.size": "AUTO_CAPTION_SCALE",
     "captions.position": "AUTO_CAPTION_POSITION",
+    "hooks.style": "AUTO_HOOK_STYLE",
+    "hooks.position": "AUTO_HOOK_POSITION",
+    "hooks.size": "AUTO_HOOK_SCALE",
     "clips.category": "CLIP_CATEGORY",
     # Branding / finished-short packaging (ClipForge Phase 4)
     "branding.logo_path": "BRAND_LOGO_PATH",
@@ -251,9 +257,25 @@ def apply(path: Optional[Path] = None, environ: Optional[dict] = None) -> list[s
             environ[name] = value
             applied.append(name)
     environ[APPLIED_MARKER] = "1"
+    _fill_gemini_key(environ)
     if applied:
         log.info("clipforge config: %d setting(s) from %s", len(applied), path.name)
     return applied
+
+
+def _fill_gemini_key(environ) -> None:
+    """With numbered providers (LLM_1_API_KEY ...) and no GEMINI_API_KEY, the
+    first Gemini slot's key stands in for it: every stage that reads
+    GEMINI_API_KEY then gets a client that fails over to the other keys."""
+    if environ.get("GEMINI_API_KEY"):
+        return
+    try:
+        import llm_chain
+        key = llm_chain.primary_gemini_key(environ)
+    except Exception:
+        key = None
+    if key:
+        environ["GEMINI_API_KEY"] = key
 
 
 def describe(environ: Optional[Mapping[str, str]] = None) -> dict[str, bool]:
@@ -272,7 +294,8 @@ def describe(environ: Optional[Mapping[str, str]] = None) -> dict[str, bool]:
 def redact(text: str, environ: Optional[Mapping[str, str]] = None) -> str:
     """Replace any configured secret value found in ``text`` with ***."""
     environ = os.environ if environ is None else environ
-    for name in SECRET_ENV:
+    chain_keys = [k for k in environ if k.startswith("LLM_") and k.endswith("_API_KEY")]
+    for name in list(SECRET_ENV) + chain_keys:
         value = environ.get(name)
         if value and len(value) >= 6:
             text = text.replace(value, "***")

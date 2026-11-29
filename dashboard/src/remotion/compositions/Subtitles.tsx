@@ -82,7 +82,13 @@ const SubtitleBlock: React.FC<SubtitleBlockProps> = ({
   const currentTimeMs = blockStartMs + (frame / fps) * 1000;
   const activeIndex = getActiveWordIndex(block.words, currentTimeMs);
 
-  const positionStyle = POSITION_MAP[position] ?? POSITION_MAP.bottom;
+  // A number = the middle of the line at that percent of the height
+  // (subtitles.caption_y on the server).
+  const numeric = Number(position);
+  const positionStyle: React.CSSProperties =
+    position !== "" && Number.isFinite(numeric)
+      ? { top: `${numeric}%`, bottom: "auto", transform: "translateY(-50%)" }
+      : POSITION_MAP[position as string] ?? POSITION_MAP.bottom;
   const fontStack = getFontStack(style.fontFamily);
 
   // Background box style

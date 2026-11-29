@@ -2,6 +2,7 @@ import argparse
 import json
 import mimetypes
 import os
+import time
 import sys
 from typing import List, Optional
 
@@ -513,7 +514,7 @@ def request_timeout_seconds(default=180.0):
         return default
 
 
-def make_client(api_key, timeout_seconds=None):
+def make_plain_client(api_key, timeout_seconds=None):
     """A genai Client whose requests give up after GEMINI_TIMEOUT_SECONDS.
 
     The SDK's default is no timeout at all: an overloaded model held a job's
@@ -528,6 +529,148 @@ def make_client(api_key, timeout_seconds=None):
                              http_options=_types.HttpOptions(timeout=int(seconds * 1000)))
     except TypeError:  # a stand-in Client (tests) that takes only the key
         return _genai.Client(api_key=api_key)
+
+
+def make_client(api_key, timeout_seconds=None):
+    """The client every Gemini stage uses: a plain one, or, when the config
+    lists more Gemini keys (llm_chain: LLM_1_API_KEY, LLM_2_API_KEY ...) and
+    ``api_key`` is one of them, a FailoverClient that moves a request to the
+    next key when this one is busy, out of quota or refused."""
+    try:
+        import llm_chain
+        keys = llm_chain.gemini_keys()
+    except Exception:
+        keys = []
+    if api_key and api_key in keys and len(keys) > 1:
+        order = [api_key] + [k for k in keys if k != api_key]
+        return FailoverClient(order, timeout_seconds)
+    return make_plain_client(api_key, timeout_seconds)
+
+
+# Errors that another key may not have: busy, quota, a refused or unknown
+# key, a model this key cannot use.
+_SWITCH_TOKENS = ('401', '403', 'PERMISSION_DENIED', 'API_KEY_INVALID', 'API key not valid',
+                  'UNAUTHENTICATED', '404', 'NOT_FOUND')
+
+
+def _should_switch(error) -> bool:
+    return is_overload(error) or any(t in str(error) for t in _SWITCH_TOKENS)
+
+
+class FailoverClient:
+    """The slice of genai.Client the stages use (models.generate_content,
+    files.upload/get/delete), spread over several API keys in order.
+
+    A request goes to the key that last answered; when it fails on something
+    another key may not have (_should_switch), the next key takes it. Files
+    belong to the key that uploaded them, so a request that names an
+    uploaded file is given that file re-uploaded on the new key first."""
+
+    def __init__(self, keys, timeout_seconds=None):
+        self._keys = list(keys)
+        self._timeout = timeout_seconds
+        self._clients = {}
+        self._active = 0
+        self._uploads = {}        # file name -> (path, config, key index)
+        self._copies = {}         # (file name, key index) -> file on that key
+        self.models = _FailoverModels(self)
+        self.files = _FailoverFiles(self)
+
+    def client(self, i):
+        if i not in self._clients:
+            self._clients[i] = make_plain_client(self._keys[i], self._timeout)
+        return self._clients[i]
+
+    def _contents_for(self, contents, i):
+        """``contents`` with every uploaded file swapped for its copy on key ``i``."""
+        def swap(item):
+            name = getattr(item, "name", None)
+            if isinstance(name, str) and name in self._uploads and self._uploads[name][2] != i:
+                return self._copy_on(name, i)
+            return item
+        if isinstance(contents, (list, tuple)):
+            return [swap(x) for x in contents]
+        return swap(contents)
+
+    def _copy_on(self, name, i):
+        if (name, i) not in self._copies:
+            path, config, _owner = self._uploads[name]
+            client = self.client(i)
+            with open(path, "rb") as fh:
+                f = client.files.upload(file=fh, config=config)
+            for _ in range(150):      # a video is processed before it can be used
+                state = getattr(getattr(f, "state", None), "name", "")
+                if state != "PROCESSING":
+                    break
+                time.sleep(2)
+                f = client.files.get(name=f.name)
+            self._copies[(name, i)] = f
+        return self._copies[(name, i)]
+
+    def generate(self, **kwargs):
+        last = None
+        order = list(range(self._active, len(self._keys))) + list(range(0, self._active))
+        for n, i in enumerate(order):
+            try:
+                call = dict(kwargs)
+                if "contents" in call:
+                    call["contents"] = self._contents_for(call["contents"], i)
+                result = self.client(i).models.generate_content(**call)
+                self._active = i
+                return result
+            except GeminiBlockedError:
+                raise
+            except Exception as e:
+                last = e
+                if not _should_switch(e) or n == len(order) - 1:
+                    raise
+                print(f"⚠️ Gemini key {i + 1}/{len(self._keys)} failed "
+                      f"({str(e)[:80]}); trying key {order[n + 1] + 1}.", flush=True)
+        raise last
+
+
+class _FailoverModels:
+    def __init__(self, owner):
+        self._owner = owner
+
+    def generate_content(self, **kwargs):
+        return self._owner.generate(**kwargs)
+
+
+class _FailoverFiles:
+    def __init__(self, owner):
+        self._owner = owner
+
+    def upload(self, file=None, config=None, **kwargs):
+        owner = self._owner
+        path = getattr(file, "name", None) if not isinstance(file, (str, os.PathLike)) else file
+        f = owner.client(owner._active).files.upload(file=file, config=config, **kwargs)
+        if isinstance(path, (str, os.PathLike)) and os.path.exists(path):
+            owner._uploads[f.name] = (os.fspath(path), config, owner._active)
+        return f
+
+    def _owner_of(self, name):
+        for (orig, i), f in self._owner._copies.items():
+            if f.name == name:
+                return i
+        entry = self._owner._uploads.get(name)
+        return entry[2] if entry else self._owner._active
+
+    def get(self, name=None, **kwargs):
+        return self._owner.client(self._owner_of(name)).files.get(name=name, **kwargs)
+
+    def delete(self, name=None, **kwargs):
+        owner = self._owner
+        for (orig, i), f in list(owner._copies.items()):
+            if orig == name:
+                try:
+                    owner.client(i).files.delete(name=f.name)
+                except Exception:
+                    pass
+                owner._copies.pop((orig, i), None)
+        result = owner.client(self._owner_of(name)).files.delete(name=name, **kwargs)
+        owner._uploads.pop(name, None)
+        return result
 
 
 def is_overload(error) -> bool:

@@ -2564,8 +2564,24 @@ def _free_max_fps() -> int:
         return 30
 
 
+def _clip_max_fps(env) -> int:
+    """ClipForge's frame-rate cap for a job: ``render.max_fps``
+    (CLIP_MAX_FPS: a number, 0 = the source's rate) or, on "auto" / unset,
+    the content category's (CATEGORY_MAX_FPS: 30 for talking content, the
+    source's rate for gaming, sports and music)."""
+    raw = str(env.get("CLIP_MAX_FPS", "") or "").strip().lower()
+    if raw in ("", "auto"):
+        raw = str(env.get("CATEGORY_MAX_FPS", "") or "0")
+    try:
+        return max(0, int(float(raw)))
+    except ValueError:
+        return 0
+
+
 def _apply_rate_cap(env) -> None:
     cap = _free_max_fps() if env.get("WATERMARK") == "1" else 0
+    if not cap or (_clip_max_fps(env) and _clip_max_fps(env) < cap):
+        cap = _clip_max_fps(env) or cap
     if cap:
         env["CUT_MAX_FPS"] = str(cap)
     else:
@@ -5066,6 +5082,8 @@ def _handle_job_line(job_id, line, remote=False):
         return        # a render prints a few hundred lines; the rest is noise
     if _DOWNLOADER_CHATTER.match(decoded_line):
         return
+    if _job_noise(decoded_line):
+        return
     print(f"📝 [Job Output] {decoded_line}")
     if job_id in jobs:
         jobs[job_id]['logs'].append(decoded_line)
@@ -5078,6 +5096,35 @@ REMOTE_MAX_LOG_LINES = 5000
 # job's log, which every status poll reads from start to end, and out of the
 # server's own log. The downloader's errors and its summary still print.
 _DOWNLOADER_CHATTER = re.compile(r'\[(?:hls|tcp|tls|https?|AVIOContext) @ 0x[0-9a-f]+\] ')
+
+# Library chatter that says nothing about the job: yt-dlp's [debug] lines,
+# MediaPipe/TensorFlow/EGL start-up notes, progress bars, a known harmless
+# NumPy warning, the Hugging Face sign-in hint and Whisper's per-segment dump
+# (hundreds of lines; "Detected language ..., N segments" stays). Errors and
+# every pipeline step still show. JOB_LOG_VERBOSE=1 keeps everything.
+_JOB_NOISE = re.compile(
+    r"^(?:\[debug\] "
+    r"|libEGL warning"
+    r"|WARNING: All log messages before absl::InitializeLog"
+    r"|[IWE]\d{4} \d\d:\d\d:\d+\.\d+ +\d+ [\w./-]+\.(?:cc|h):\d+\]"
+    r"|INFO: Created TensorFlow Lite"
+    r"|Downloading https://github\.com/ultralytics/"
+    r"|.*Analyzing Scenes:"
+    r"|\S+\.py:\d+: UserWarning: The given NumPy array is not writable"
+    r"|tensor = torch\.from_numpy\("
+    r"|Warning: You are sending unauthenticated requests to the HF Hub"
+    r"|\[\d+\.\d+s -> \d+\.\d+s\] "
+    r"|original url = /s/player/"
+    r")")
+
+
+def _job_noise(line):
+    if os.environ.get("JOB_LOG_VERBOSE", "").strip().lower() in ("1", "true", "yes"):
+        return False
+    return bool(_JOB_NOISE.match(_ANSI.sub("", line).lstrip()))
+
+
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 
 def enqueue_output(out, job_id):
@@ -6272,10 +6319,14 @@ def _clipforge_job_env(category, caption_preset, caption_size, caption_position,
         if not lo <= scale <= hi:
             raise HTTPException(status_code=400,
                                 detail=f"caption_size must be between {lo} and {hi} (percent)")
-    position = _chosen(caption_position)
-    if position and position not in _subs.CAPTION_POSITIONS:
+    position = _chosen(caption_position).rstrip("%")
+    if position and not _subs.is_caption_position(position):
+        lo, hi = _subs.CAPTION_Y_RANGE
         raise HTTPException(status_code=400, detail=(
-            f"Unknown caption_position. Use one of: {', '.join(_subs.CAPTION_POSITIONS)}."))
+            f"Unknown caption_position. Use one of: {', '.join(_subs.CAPTION_POSITIONS)}, "
+            f"or a number from {lo} to {hi} (percent of the height from the top)."))
+    if position and _subs.caption_y(position) is not None:
+        position = f"{_subs.caption_y(position):g}"
     explicit = set()
     if explicit_seconds:
         explicit.add("clip_seconds")
@@ -6288,6 +6339,9 @@ def _clipforge_job_env(category, caption_preset, caption_size, caption_position,
     if scale is not None:
         explicit.add("caption_scale")
     env = clip_categories.job_env(cat, explicit) if cat else {}
+    # Frame rate: 30 fps for talking content, the source's for gaming/sports
+    # /music (_apply_rate_cap; render.max_fps in the config overrides).
+    env["CATEGORY_MAX_FPS"] = str(clip_categories.max_fps(cat))
     if preset:
         env["AUTO_CAPTION_PRESET"] = preset
     if scale is not None:
@@ -6316,6 +6370,8 @@ async def clipforge_options():
         "categories": clip_categories.catalogue(),
         "caption_presets": presets,
         "caption_positions": list(_subs.CAPTION_POSITIONS),
+        "caption_position_y": dict(_subs.CAPTION_POSITION_Y),
+        "caption_y_range": list(_subs.CAPTION_Y_RANGE),
         "caption_scale": list(_subs.CAPTION_SCALE_RANGE),
         "defaults": {
             "category": clip_categories.normalise(os.environ.get("CLIP_CATEGORY")),
@@ -6352,6 +6408,9 @@ async def process_endpoint(
     caption_preset: Optional[str] = Form(None),
     caption_size: Optional[str] = Form(None),
     caption_position: Optional[str] = Form(None),
+    auto_hook_position: Optional[str] = Form(None),
+    auto_hook_size: Optional[str] = Form(None),
+    language: Optional[str] = Form(None),
 ):
     api_key = await resolve_gemini(request)
     if not api_key and not (llm_backend.active() and not BILLING_ENABLED):
@@ -6390,6 +6449,9 @@ async def process_endpoint(
         caption_preset = body.get("caption_preset")
         caption_size = body.get("caption_size")
         caption_position = body.get("caption_position")
+        auto_hook_position = body.get("auto_hook_position")
+        auto_hook_size = body.get("auto_hook_size")
+        language = body.get("language")
 
     # Normalize output format (auto = keep pipeline default).
     if output_format not in ("vertical", "horizontal", "square"):
@@ -6494,10 +6556,28 @@ async def process_endpoint(
     # byte-for-byte; the dashboard sends an explicit value either way.
     if str(auto_hook).lower() in ("1", "true", "yes"):
         env["AUTO_HOOK"] = "1"
-        from hooks import HOOK_STYLES
+        from hooks import HOOK_STYLES, DEFAULT_JOB_STYLE, hook_y, is_hook_position
         if auto_hook_style in HOOK_STYLES:
             env["AUTO_HOOK_STYLE"] = auto_hook_style
-        print(f"[auto-hook] job={job_id} style={env.get('AUTO_HOOK_STYLE', 'classic')}")
+        hook_pos = str(auto_hook_position or "").strip().lower().rstrip("%")
+        if hook_pos:
+            if not is_hook_position(hook_pos):
+                raise HTTPException(status_code=400, detail=(
+                    "auto_hook_position must be auto, top, center, bottom or a percent "
+                    "of the height from the top"))
+            env["AUTO_HOOK_POSITION"] = (f"{hook_y(hook_pos):g}" if hook_y(hook_pos) is not None
+                                         else hook_pos)
+        if auto_hook_size not in (None, ""):
+            try:
+                hook_size = float(auto_hook_size)
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=400, detail="auto_hook_size must be a percent")
+            if not 50 <= hook_size <= 160:
+                raise HTTPException(status_code=400,
+                                    detail="auto_hook_size must be between 50 and 160")
+            env["AUTO_HOOK_SCALE"] = f"{hook_size:g}"
+        print(f"[auto-hook] job={job_id} style={env.get('AUTO_HOOK_STYLE', DEFAULT_JOB_STYLE)} "
+              f"at {env.get('AUTO_HOOK_POSITION', 'top')}")
 
     # Manual generation controls (discussion #65): optional clip-count target
     # and duration band, forwarded to the selection prompts via the same env
@@ -6540,6 +6620,17 @@ async def process_endpoint(
     if captions is not None and str(captions).lower() in ("0", "false", "no"):
         env["AUTO_CAPTIONS"] = "0"
         print(f"[captions] job={job_id} auto-captions off")
+
+    # What the video speaks: Whisper is told instead of guessing from the
+    # first 30 s (a Hinglish podcast came out as English translations).
+    # "hinglish" = Hindi, written in Roman letters (hinglish.py).
+    lang = str(language or "").strip().lower()
+    if lang and lang != "auto":
+        if lang != "hinglish" and not re.fullmatch(r"[a-z]{2,3}", lang):
+            raise HTTPException(status_code=400, detail=(
+                "language must be auto, hinglish or a language code (en, hi, es ...)"))
+        env["TRANSCRIBE_LANGUAGE"] = lang
+        print(f"[language] job={job_id} {lang}")
 
     # ClipForge: content category + the caption look picked before generating.
     env.pop("CLIP_CATEGORY", None)  # the job's own choice, never the server's copy
@@ -8957,8 +9048,10 @@ async def _set_clip_mode_locked(req: ClipModeRequest, request: Request, job):
                         position=hook.get('position') or "auto",
                         duration=hook.get('duration_seconds'),
                         style=hook.get('style') or "pill", font=hook.get('font'),
+                        font_scale=_hook_scale(hook.get('scale')),
                         layout_ranges=clip.get('layout_ranges'),
-                        has_captions=had_captions)
+                        has_captions=had_captions,
+                        caption_style=clip.get('caption_style'))
                     name = hooked
                 except Exception as e:
                     # The clip without its hook beats no clip.
@@ -9848,17 +9941,29 @@ async def remove_subtitles(req: RemoveSubtitlesRequest, request: Request):
     return {"success": True, "new_video_url": new_url}
 
 
+def _hook_scale(percent):
+    """A hook size in percent (50-160, None = 100) as hooks' font_scale."""
+    try:
+        return min(1.6, max(0.5, float(percent or 100) / 100))
+    except (TypeError, ValueError):
+        return 1.0
+
+
 class HookRequest(BaseModel):
     job_id: str
     clip_index: int
     text: Optional[str] = ""
     input_filename: Optional[str] = None
-    # auto (off the faces and the captions, hooks/hook_placement), or an
-    # explicit top / center / bottom, which is drawn exactly there.
+    # auto (off the faces and the captions, hooks/hook_placement), an
+    # explicit top / center / bottom, which is drawn exactly there, or a
+    # number: the middle of the hook at that percent of the height.
     position: Optional[str] = "auto"
     size: Optional[str] = "M" # S, M, L
+    scale: Optional[float] = None  # percent (50-160); wins over size
     duration_seconds: Optional[float] = None  # None = hook visible for the whole clip
-    style: Optional[str] = "pill"  # pill/classic/dark/yellow/red/outline/outline_yellow
+    # hooks.HOOK_STYLES: caption/bold/mrbeast/neon/clean/yellow_text (no box),
+    # pill/classic/dark/yellow/red/outline/outline_yellow
+    style: Optional[str] = "pill"
     font: Optional[str] = None  # montserrat/anton/serif (hooks.HOOK_FONTS); None = the style's own
     remove: Optional[bool] = False  # strip the burned hook instead of adding one
 
@@ -9923,9 +10028,12 @@ async def add_hook(req: HookRequest, request: Request):
         output_filename = f"hooked_{int(time.time())}_{filename}"
         output_path = os.path.join(output_dir, output_filename)
 
-        # Map Size to Scale
+        # Map Size to Scale (an explicit percent wins)
         size_map = {"S": 0.8, "M": 1.0, "L": 1.3}
-        font_scale = size_map.get(req.size, 1.0)
+        font_scale = _hook_scale(req.scale) if req.scale else size_map.get(req.size, 1.0)
+        from hooks import is_hook_position
+        if req.position and not is_hook_position(req.position):
+            raise HTTPException(status_code=400, detail="Unknown hook position")
 
         # Meter the FFmpeg overlay re-encode (no-op for BYOK / self-host).
         hook_minutes = _cloud_config.EDITOR_ACTION_MINUTES if BILLING_ENABLED else 0
@@ -9939,7 +10047,7 @@ async def add_hook(req: HookRequest, request: Request):
                     input_path, req.text, output_path, position=req.position or "auto",
                     font_scale=font_scale, duration=req.duration_seconds, style=req.style,
                     font=req.font, layout_ranges=clip_data.get('layout_ranges'),
-                    has_captions=had_captions)
+                    has_captions=had_captions, caption_style=clip_data.get('caption_style'))
 
             loop = asyncio.get_event_loop()
             await loop.run_in_executor(None, run_hook)
@@ -9971,6 +10079,8 @@ async def add_hook(req: HookRequest, request: Request):
             "text": req.text, "style": req.style, "font": req.font, "position": req.position,
             "duration_seconds": req.duration_seconds,
         }
+        if req.scale:
+            clip_data['auto_hook']["scale"] = round(_hook_scale(req.scale) * 100)
 
     # Update Persistence (Same logic as subtitles)
     # Update InMemory Jobs

@@ -183,7 +183,8 @@ def test_job_env_validates_and_merges():
     assert env["AUTO_CAPTION_SCALE"] == "130"
     assert env["AUTO_CAPTION_POSITION"] == "top"
     assert "AUTO_HOOK_STYLE" not in env
-    assert app._clipforge_job_env("auto", "category", "", "auto") == {}
+    # Auto: no genre tuning, only the talking-content frame rate.
+    assert app._clipforge_job_env("auto", "category", "", "auto") == {"CATEGORY_MAX_FPS": "30"}
     for bad in (dict(category="cooking-asmr"), dict(caption_preset="comic-sans"),
                 dict(caption_size="huge"), dict(caption_size="400"),
                 dict(caption_position="left")):
@@ -198,7 +199,7 @@ def test_unsent_category_takes_the_config_default(monkeypatch):
     import app
     monkeypatch.setenv("CLIP_CATEGORY", "education")
     assert app._clipforge_job_env(None, None, None, None)["CLIP_CATEGORY"] == "education"
-    assert app._clipforge_job_env("auto", None, None, None) == {}
+    assert app._clipforge_job_env("auto", None, None, None) == {"CATEGORY_MAX_FPS": "30"}
 
 
 def test_options_endpoint_lists_everything():

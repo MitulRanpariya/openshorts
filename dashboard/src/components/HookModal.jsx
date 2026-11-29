@@ -3,6 +3,12 @@ import { Loader2 } from 'lucide-react';
 import RemotionPreview from './RemotionPreview';
 import Modal from './ui/Modal';
 import SegmentedControl from './ui/SegmentedControl';
+import { HookText } from './ClipStylePicker';
+import { captionFontFaces } from '../lib/clipOptions';
+import {
+    HOOK_STYLES, HOOK_FONTS, HOOK_POSITION_Y, HOOK_Y_RANGE, HOOK_SIZE_RANGE,
+    DEFAULT_HOOK_STYLE, hookStyleById, resolveHookLook,
+} from '../lib/hookStyles';
 
 const ENTRANCE_OPTIONS = [
     { value: 'spring', label: 'Bounce' },
@@ -11,104 +17,80 @@ const ENTRANCE_OPTIONS = [
     { value: 'none', label: 'None' },
 ];
 
-// Must mirror hooks.py HOOK_STYLES.
-const HOOK_STYLES = [
-    { value: 'pill', label: 'Pills', box: 'rgba(255,255,255,0.98)', text: '#000', sans: true },
-    { value: 'classic', label: 'Classic', box: 'rgba(255,255,255,0.94)', text: '#000' },
-    { value: 'dark', label: 'Dark', box: 'rgba(18,18,20,0.92)', text: '#fff' },
-    { value: 'yellow', label: 'Yellow', box: 'rgba(255,214,0,0.96)', text: '#000' },
-    { value: 'red', label: 'Red', box: 'rgba(220,38,38,0.96)', text: '#fff' },
-    { value: 'outline', label: 'Outline', box: 'transparent', text: '#fff', outline: true },
-    { value: 'outline_yellow', label: 'Outline+', box: 'transparent', text: '#FFD600', outline: true },
-];
-
-// Must mirror hooks.py HOOK_FONTS (all bundled: /fonts/*.ttf).
+// Typefaces (hooks.HOOK_FONTS); null = the style's own.
 const FONT_OPTIONS = [
-    { value: 'montserrat', label: 'Montserrat' },
+    { value: null, label: 'Style' },
     { value: 'anton', label: 'Anton' },
+    { value: 'montserrat', label: 'Montserrat' },
+    { value: 'bangers', label: 'Bangers' },
+    { value: 'bebas', label: 'Bebas' },
+    { value: 'poppins', label: 'Poppins' },
     { value: 'serif', label: 'Serif' },
 ];
-const FONT_CSS = {
-    montserrat: { fontFamily: "'Montserrat-ExtraBold', 'Montserrat', sans-serif", fontWeight: 800 },
-    anton: { fontFamily: "'Anton-Regular', Impact, sans-serif", fontWeight: 400 },
-    serif: { fontFamily: "'Noto Serif', Georgia, serif", fontWeight: 700 },
-};
-// The style's own typeface when none is picked (what hooks.py renders).
-const styleFont = (st) => (st === 'pill' ? 'montserrat' : 'serif');
 
-// auto: the server keeps the hook off the speaker's face and the captions
-// (hook_placement.py). The preview cannot see faces and draws it at the top.
-const POSITION_OPTIONS = [
-    { value: 'auto', label: 'auto' },
-    { value: 'top', label: 'top' },
-    { value: 'center', label: 'center' },
-    { value: 'bottom', label: 'bottom' },
+// Shortcuts for the height slider; 'auto' = the server keeps the hook off
+// the speaker's face and the captions (hook_placement.py).
+const SPOTS = [
+    { label: 'top', value: HOOK_POSITION_Y.top },
+    { label: 'upper', value: 28 },
+    { label: 'center', value: HOOK_POSITION_Y.center },
+    { label: 'bottom', value: HOOK_POSITION_Y.bottom },
+    { label: 'auto', value: 'auto' },
 ];
+const SIZE_CHIPS = [{ label: 'S', value: 80 }, { label: 'M', value: 100 }, { label: 'L', value: 130 }];
 
-const SIZE_OPTIONS = [
-    { value: 'S', label: 'Small' },
-    { value: 'M', label: 'Medium' },
-    { value: 'L', label: 'Large' },
-];
-
-// Last-used hook settings, restored on the next open (style always reset to
-// classic otherwise, which users read as the picker being broken).
+// Last-used hook settings, restored on the next open.
 function loadHookPrefs() {
-    try { return JSON.parse(localStorage.getItem('os_hook_prefs')) || {}; } catch { return {}; }
+    try { return JSON.parse(localStorage.getItem('os_hook_prefs_v2')) || {}; } catch { return {}; }
 }
 
-export default function HookModal({ isOpen, onClose, onGenerate, onRemove, isProcessing, videoUrl, initialText, durationInSeconds, existingSubtitles, hasCaptions, serverRender, burnedHook }) {
+// A stored position (name or number) as a slider value / 'auto'.
+function spotOf(position) {
+    if (position === 'auto') return 'auto';
+    if (position in HOOK_POSITION_Y) return HOOK_POSITION_Y[position];
+    const n = Number(position);
+    return Number.isFinite(n) ? n : HOOK_POSITION_Y.top;
+}
+
+export default function HookModal({ isOpen, onClose, onGenerate, onRemove, isProcessing, videoUrl, initialText, durationInSeconds, existingSubtitles, hasCaptions, serverRender, burnedHook, burnedConfig, captionStyle }) {
     const prefs = loadHookPrefs();
+    const start = burnedConfig || prefs;
     const [text, setText] = useState(initialText || 'POV: You are using the viral hook feature');
-    // Stored as `pos`, not `position`: before 'auto' existed every save wrote
-    // 'top' whether or not the user ever touched the control.
-    const [position, setPosition] = useState(prefs.pos || 'auto');
-    const [size, setSize] = useState(prefs.size || 'M');
-    const [style, setStyle] = useState(prefs.style || 'pill');
-    // null = follow the style's own typeface.
-    const [font, setFont] = useState(prefs.font || null);
-    const effectiveFont = font || styleFont(style);
+    const [position, setPosition] = useState(() => spotOf(start.position ?? HOOK_POSITION_Y.top));
+    const [scale, setScale] = useState(() => Number(start.scale) || 100);
+    const [style, setStyle] = useState(() =>
+        (HOOK_STYLES.some((s) => s.value === start.style) ? start.style : DEFAULT_HOOK_STYLE));
+    const [font, setFont] = useState(start.font || null);
     const [entranceAnimation, setEntranceAnimation] = useState(prefs.entranceAnimation || 'spring');
-    const [displayDuration, setDisplayDuration] = useState(5);
+    const [displayDuration, setDisplayDuration] = useState(Number(start.duration_seconds) || 5);
 
     if (!isOpen) return null;
 
-    // Build hook config for Remotion preview
+    const auto = position === 'auto';
+    const base = resolveHookLook(style, captionStyle);
+    const look = font ? { ...base, font } : base;
+    const fontCss = HOOK_FONTS[look.font] || HOOK_FONTS.anton;
+
+    // Remotion preview: a text look travels resolved (font CSS + factor).
     const hookConfig = {
         text: text || 'Enter your text...',
-        position,
-        size,
+        position: auto ? HOOK_POSITION_Y.top : position,
+        size: 'M',
+        scale,
         style,
-        font: effectiveFont,
+        font: look.font,
+        look: look.text && !['outline', 'outline_yellow'].includes(style)
+            ? { ...look, family: fontCss.family, weight: fontCss.weight, factor: fontCss.factor }
+            : undefined,
         entranceAnimation,
         displayDurationSec: displayDuration,
     };
 
     const useRemotionPreview = !!videoUrl;
 
-    // Fallback preview logic (same as original)
-    const getPositionClass = () => {
-        switch (position) {
-            case 'center': return 'items-center justify-center';
-            case 'bottom': return 'items-center justify-end pb-[20%]';
-            case 'top': default: return 'items-center justify-start pt-[20%]';
-        }
-    };
-
-    const getSizeStyle = () => {
-        switch (size) {
-            case 'S': return { fontSize: '14px', maxWidth: '80%' };
-            case 'L': return { fontSize: '24px', maxWidth: '95%' };
-            case 'M': default: return { fontSize: '18px', maxWidth: '90%' };
-        }
-    };
-
-    const pillFontFace = "@font-face{font-family:'Montserrat-ExtraBold';src:url('/fonts/Montserrat-ExtraBold.ttf') format('truetype');font-weight:800;}"
-        + "@font-face{font-family:'Anton-Regular';src:url('/fonts/Anton-Regular.ttf') format('truetype');font-weight:400;}";
-
     return (
         <Modal isOpen={isOpen} onClose={onClose} size="lg" eyebrow="EDITOR · HOOK" title="edit hook">
-            <style>{pillFontFace}</style>
+            <style>{captionFontFaces}</style>
             <div className="flex flex-col md:flex-row gap-6">
                 {/* Left: Preview */}
                 <div className="w-full max-w-[300px] mx-auto md:mx-0 md:w-[300px] shrink-0 self-start flex flex-col items-center justify-center bg-black rounded-card border border-rule overflow-hidden relative aspect-[9/16]">
@@ -120,45 +102,31 @@ export default function HookModal({ isOpen, onClose, onGenerate, onRemove, isPro
                             subtitles={existingSubtitles || null}
                         />
                     ) : (
-                        <>
-                            <video src={videoUrl} className="w-full h-full object-contain opacity-50" muted playsInline />
-                            <div className={`absolute w-full px-8 text-center transition-all duration-300 pointer-events-none flex flex-col h-full ${getPositionClass()}`}>
-                                <div
-                                    className="text-black font-bold px-3 py-2 rounded-xl shadow-2xl text-center whitespace-pre-wrap transition-all duration-200"
-                                    style={{
-                                        ...getSizeStyle(),
-                                        backgroundColor: 'rgba(255, 255, 255, 0.82)',
-                                        ...FONT_CSS[effectiveFont],
-                                        boxShadow: '0 4px 15px rgba(0,0,0,0.5)',
-                                        paddingTop: '10px',
-                                        paddingBottom: '10px',
-                                        paddingLeft: '12px',
-                                        paddingRight: '12px'
-                                    }}
-                                >
-                                    {text || "Enter your text..."}
-                                </div>
-                            </div>
-                        </>
+                        <div className="absolute inset-x-0 flex justify-center text-center px-[5%]"
+                            style={{ top: `${auto ? HOOK_POSITION_Y.top : position}%`, transform: 'translateY(-50%)' }}>
+                            <HookText look={look} text={text || 'Enter your text...'}
+                                px={300 * 0.9 * fontCss.factor * (scale / 100)} />
+                        </div>
                     )}
                 </div>
 
                 {/* Right: Controls */}
                 <div className="w-full md:w-80 flex flex-col">
                     <div className="space-y-5 flex-1 overflow-y-auto custom-scrollbar pr-1">
-                        {/* Text Input */}
                         <div>
                             <p className="eyebrow mb-2">Text</p>
                             <textarea
                                 value={text}
                                 onChange={(e) => setText(e.target.value)}
-                                rows={4}
+                                rows={3}
                                 className="input-field resize-none"
                                 placeholder="Enter text that will stop the scroll..."
                             />
+                            <p className="text-[11px] text-muted mt-1 leading-relaxed">
+                                Two sentences = two colours (&quot;It works. Here&apos;s why.&quot;).
+                            </p>
                         </div>
 
-                        {/* Style (new) */}
                         <div>
                             <p className="eyebrow mb-2">Style</p>
                             <div className="grid grid-cols-3 gap-1.5">
@@ -166,43 +134,30 @@ export default function HookModal({ isOpen, onClose, onGenerate, onRemove, isPro
                                     <button
                                         key={s.value}
                                         onClick={() => setStyle(s.value)}
-                                        className={`px-1 py-2 rounded-input border text-xs transition-colors
+                                        className={`p-1 rounded-input border text-xs transition-colors flex flex-col items-center gap-1
                                             ${style === s.value ? 'border-[color:var(--color-accent)]' : 'border-rule2 hover:border-[color:var(--color-accent)]'}`}
                                         title={s.label}
                                     >
-                                        {s.value === 'pill' ? (
-                                            <span className="flex flex-col items-center gap-0.5 py-0.5" style={FONT_CSS[font || styleFont(s.value)]}>
-                                                <span className="rounded-md px-1.5 text-[13px] leading-5 bg-white text-black">Aa Bb</span>
-                                                <span className="rounded-md px-1.5 text-[13px] leading-5 bg-white text-black">Cc</span>
-                                            </span>
-                                        ) : (
-                                            <span
-                                                className="block rounded-md px-1 py-1.5 text-[15px] leading-5"
-                                                style={{
-                                                    ...FONT_CSS[font || styleFont(s.value)],
-                                                    backgroundColor: s.box,
-                                                    color: s.text,
-                                                    textShadow: s.outline ? '-1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000' : 'none',
-                                                }}
-                                            >Aa</span>
-                                        )}
-                                        <span className="block mt-1 text-muted">{s.label}</span>
+                                        <span className="w-full h-9 rounded-[5px] flex items-center justify-center overflow-hidden"
+                                            style={{ background: 'linear-gradient(160deg,#3b4a5e 0%,#1d2633 70%)' }}>
+                                            <HookText look={resolveHookLook(s.value, captionStyle)} text="Wow. This." px={12} />
+                                        </span>
+                                        <span className="text-[11px] text-muted leading-none">{s.label}</span>
                                     </button>
                                 ))}
                             </div>
                         </div>
 
-                        {/* Typeface */}
                         <div>
                             <p className="eyebrow mb-2">Font</p>
-                            <div className="grid grid-cols-3 gap-1.5">
+                            <div className="flex flex-wrap gap-1.5">
                                 {FONT_OPTIONS.map((f) => (
                                     <button
-                                        key={f.value}
+                                        key={f.label}
                                         onClick={() => setFont(f.value)}
-                                        className={`px-1 py-2 rounded-input border text-[15px] text-ink transition-colors
-                                            ${effectiveFont === f.value ? 'border-[color:var(--color-accent)]' : 'border-rule2 hover:border-[color:var(--color-accent)]'}`}
-                                        style={FONT_CSS[f.value]}
+                                        className={`px-2 py-1 rounded-input border text-[13px] text-ink transition-colors
+                                            ${font === f.value ? 'border-[color:var(--color-accent)]' : 'border-rule2 hover:border-[color:var(--color-accent)]'}`}
+                                        style={f.value ? { fontFamily: HOOK_FONTS[f.value].family, fontWeight: HOOK_FONTS[f.value].weight } : undefined}
                                     >
                                         {f.label}
                                     </button>
@@ -210,55 +165,75 @@ export default function HookModal({ isOpen, onClose, onGenerate, onRemove, isPro
                             </div>
                         </div>
 
-                        {/* Position Control */}
                         <div>
-                            <p className="eyebrow mb-2">Position</p>
-                            <SegmentedControl
-                                options={POSITION_OPTIONS}
-                                value={position}
-                                onChange={setPosition}
-                                size="sm"
+                            <div className="flex justify-between mb-1">
+                                <span className="eyebrow">Height</span>
+                                <span className="readout">{auto ? 'auto' : `${position}% from top`}</span>
+                            </div>
+                            <input
+                                type="range" min={HOOK_Y_RANGE.min} max={HOOK_Y_RANGE.max}
+                                value={auto ? HOOK_POSITION_Y.top : position}
+                                onChange={(e) => setPosition(parseInt(e.target.value, 10))}
+                                className="w-full accent-[var(--color-accent)]"
+                                aria-label="hook height"
                             />
-                            {position === 'auto' && (
+                            <div className="flex flex-wrap gap-1.5 mt-1.5">
+                                {SPOTS.map((o) => (
+                                    <button key={o.label} type="button" onClick={() => setPosition(o.value)}
+                                        className={`px-2 py-0.5 rounded-input border text-[11px] transition-colors
+                                            ${position === o.value ? 'border-[color:var(--color-accent)] text-ink' : 'border-rule2 text-muted hover:border-[color:var(--color-accent)]'}`}>
+                                        {o.label}
+                                    </button>
+                                ))}
+                            </div>
+                            {auto && (
                                 <p className="text-[11px] text-muted mt-1.5 leading-relaxed">
-                                    Placed where it covers no face and no captions.
-                                    The preview shows it at the top.
+                                    Placed where it covers no face and no captions. The preview shows it at the top.
                                 </p>
                             )}
-                            {position === 'bottom' && hasCaptions && (
+                            {!auto && position > 60 && hasCaptions && (
                                 <p className="text-[11px] text-warn mt-1.5 leading-relaxed">
-                                    This clip has captions near the bottom — the hook may
-                                    overlap them (and TikTok's UI). Top is the safe zone.
+                                    Low hooks can meet the captions and the app buttons; the top is the safe zone.
                                 </p>
                             )}
                         </div>
 
-                        {/* Size Control */}
                         <div>
-                            <p className="eyebrow mb-2">Size</p>
-                            <SegmentedControl
-                                options={SIZE_OPTIONS}
-                                value={size}
-                                onChange={setSize}
-                                size="sm"
+                            <div className="flex justify-between mb-1">
+                                <span className="eyebrow">Size</span>
+                                <span className="readout">{scale}%</span>
+                            </div>
+                            <input
+                                type="range" min={HOOK_SIZE_RANGE.min} max={HOOK_SIZE_RANGE.max} step={HOOK_SIZE_RANGE.step}
+                                value={scale}
+                                onChange={(e) => setScale(parseInt(e.target.value, 10))}
+                                className="w-full accent-[var(--color-accent)]"
+                                aria-label="hook size"
                             />
+                            <div className="flex gap-1.5 mt-1.5">
+                                {SIZE_CHIPS.map((o) => (
+                                    <button key={o.label} type="button" onClick={() => setScale(o.value)}
+                                        className={`px-2 py-0.5 rounded-input border text-[11px] transition-colors
+                                            ${scale === o.value ? 'border-[color:var(--color-accent)] text-ink' : 'border-rule2 text-muted hover:border-[color:var(--color-accent)]'}`}>
+                                        {o.label}
+                                    </button>
+                                ))}
+                            </div>
                         </div>
 
-                        {/* Entrance Animation (new) */}
                         {!serverRender && (
-                        <div>
-                            <p className="eyebrow mb-2">Entrance</p>
-                            <SegmentedControl
-                                options={ENTRANCE_OPTIONS}
-                                value={entranceAnimation}
-                                onChange={setEntranceAnimation}
-                                columns={2}
-                                size="sm"
-                            />
-                        </div>
+                            <div>
+                                <p className="eyebrow mb-2">Entrance</p>
+                                <SegmentedControl
+                                    options={ENTRANCE_OPTIONS}
+                                    value={entranceAnimation}
+                                    onChange={setEntranceAnimation}
+                                    columns={2}
+                                    size="sm"
+                                />
+                            </div>
                         )}
 
-                        {/* Display Duration (new) */}
                         <div>
                             <div className="flex items-center justify-between mb-2">
                                 <p className="eyebrow">Duration</p>
@@ -269,7 +244,7 @@ export default function HookModal({ isOpen, onClose, onGenerate, onRemove, isPro
                                 min="2"
                                 max="15"
                                 value={displayDuration}
-                                onChange={(e) => setDisplayDuration(parseInt(e.target.value))}
+                                onChange={(e) => setDisplayDuration(parseInt(e.target.value, 10))}
                                 className="w-full accent-[var(--color-accent)]"
                             />
                             <div className="flex justify-between">
@@ -281,7 +256,7 @@ export default function HookModal({ isOpen, onClose, onGenerate, onRemove, isPro
                         {burnedHook && (
                             <div className="p-3 border border-rule rounded-input text-xs text-muted space-y-2">
                                 <p>
-                                    This clip has a hook burned in ("{burnedHook}").
+                                    This clip has a hook burned in (&quot;{burnedHook}&quot;).
                                     Generating replaces it with the new one.
                                 </p>
                                 {onRemove && (
@@ -295,10 +270,6 @@ export default function HookModal({ isOpen, onClose, onGenerate, onRemove, isPro
                                 )}
                             </div>
                         )}
-
-                        <div className="p-3 border border-rule rounded-input text-xs text-muted">
-                            Tip: keep it short and punchy. Using "POV:" or specific questions works best for retention.
-                        </div>
                     </div>
 
                     <div className="flex gap-2 mt-5 shrink-0">
@@ -308,13 +279,17 @@ export default function HookModal({ isOpen, onClose, onGenerate, onRemove, isPro
                         <button
                             onClick={() => {
                                 try {
-                                    localStorage.setItem('os_hook_prefs', JSON.stringify({
-                                        style, font, pos: position, size, entranceAnimation,
+                                    localStorage.setItem('os_hook_prefs_v2', JSON.stringify({
+                                        style, font, position, scale, entranceAnimation,
                                     }));
                                 } catch { /* ignore */ }
                                 onGenerate({
-                                    text, position, size, style, font: effectiveFont,
-                                    // Remotion data
+                                    text,
+                                    position: String(position),
+                                    size: 'M',
+                                    scale,
+                                    style: hookStyleById(style).value,
+                                    font,
                                     remotion: hookConfig,
                                 });
                             }}

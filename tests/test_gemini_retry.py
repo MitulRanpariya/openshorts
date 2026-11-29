@@ -165,7 +165,8 @@ def test_an_overloaded_model_falls_back(monkeypatch):
     models = _Overloaded({"m", "busy-too"})
     parsed, _ = main._run_gemini_stage(_client(models), "m", "prompt", object)
     assert parsed == {"windows": []}
-    assert models.calls == ["m", "m", "m", "busy-too", "busy-too", "spare"]
+    # A busy model hands over at once: no retries while a backup waits.
+    assert models.calls == ["m", "busy-too", "spare"]
 
 
 def test_fallback_off_and_non_overload_errors_still_raise(monkeypatch):
@@ -214,12 +215,26 @@ def test_a_busy_spell_is_waited_out_in_rounds(monkeypatch):
 
     class _Later(_Overloaded):
         def generate_content(self, model=None, **kwargs):
-            if len(self.calls) >= 7:      # Google recovers during round 2
+            if len(self.calls) >= 2:      # Google recovers during round 2
                 self.busy = set()
             return super().generate_content(model=model, **kwargs)
 
     models = _Later({"m", "spare"})
     parsed, _ = main._run_gemini_stage(_client(models), "m", "prompt", object)
     assert parsed == {"windows": []}
-    assert models.calls[:5] == ["m", "m", "m", "spare", "spare"]
-    assert len(models.calls) == 8
+    assert models.calls == ["m", "spare", "m"]
+
+
+def test_without_a_backup_a_busy_model_is_still_retried(monkeypatch):
+    monkeypatch.setenv("GEMINI_FALLBACK_MODELS", "")
+    monkeypatch.setenv("GEMINI_OVERLOAD_ROUNDS", "1")
+
+    class _Blip(_Overloaded):
+        def generate_content(self, model=None, **kwargs):
+            if len(self.calls) >= 1:
+                self.busy = set()
+            return super().generate_content(model=model, **kwargs)
+
+    models = _Blip({"m"})
+    parsed, _ = main._run_gemini_stage(_client(models), "m", "prompt", object)
+    assert parsed == {"windows": []} and models.calls == ["m", "m"]

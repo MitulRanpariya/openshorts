@@ -101,20 +101,20 @@ next free one is used; nothing else is touched. To choose ports yourself:
 
 | Category | Clip length | What the AI hunts for | Ends on | Audio | Captions ★ | Hook |
 |---|---|---|---|---|---|---|
-| Podcast / Interview | 20–60 s | hot takes, stories with a turn, confessions | complete thought | voice focus | Hormozi | pills |
-| Business / Finance | 30–60 s | numbers, frameworks, money mistakes | complete thought | voice focus | Hormozi | yellow |
-| Motivation | 15–45 s | quotable lines, emotional peaks | the payoff line | voice focus | Karaoke fill | dark |
-| Education | 30–60 s | aha facts, myth-busts, one how-to step | the full answer | voice focus | Ali Abdaal | pills |
-| Spiritual | 25–60 s | teaching climaxes, scripture, stories with a lesson | the full lesson | voice focus | Karaoke fill | classic |
-| Comedy / Stand-up | 20–50 s | self-contained bits, crowd work | 2–4 s after the laugh | keeps laughter | MrBeast | yellow |
-| Gaming / Streamer | 15–40 s | clutches, fails, rage, reactions | the play + reaction | keeps game sound | Neon (85 %) | outline+ |
-| IRL / Just Chatting | 15–40 s | chat moments, confrontations | the reaction | keeps ambience | MrBeast | outline+ |
-| Sports | 10–35 s | big plays, calls, celebrations | play + celebration | keeps crowd | MrBeast (85 %) | red |
-| Tech / AI | 20–50 s | demos, capabilities, hot takes | the demo result | voice focus | Ali Abdaal | dark |
-| News / Commentary | 20–60 s | heated exchanges, rebuttals | a full sentence | voice focus | TikTok box | red |
-| Reaction | 15–35 s | the reactor's peak moment | the reaction | keeps ambience | MrBeast | yellow |
-| Vlog / Lifestyle | 20–45 s | story beats, reveals, travel moments | the reveal | keeps ambience | Gadzhi | pills |
-| Music / Performance | 15–35 s | drops, vocal runs, the chorus | a phrase boundary | untouched mix | Karaoke fill | dark |
+| Podcast / Interview | 20–60 s | hot takes, stories with a turn, confessions | complete thought | voice focus | Hormozi | match captions |
+| Business / Finance | 30–60 s | numbers, frameworks, money mistakes | complete thought | voice focus | Hormozi | match captions |
+| Motivation | 15–45 s | quotable lines, emotional peaks | the payoff line | voice focus | Karaoke fill | match captions |
+| Education | 30–60 s | aha facts, myth-busts, one how-to step | the full answer | voice focus | Ali Abdaal | match captions |
+| Spiritual | 25–60 s | teaching climaxes, scripture, stories with a lesson | the full lesson | voice focus | Karaoke fill | match captions |
+| Comedy / Stand-up | 20–50 s | self-contained bits, crowd work | 2–4 s after the laugh | keeps laughter | MrBeast | match captions |
+| Gaming / Streamer | 15–40 s | clutches, fails, rage, reactions | the play + reaction | keeps game sound | Neon (85 %) | match captions |
+| IRL / Just Chatting | 15–40 s | chat moments, confrontations | the reaction | keeps ambience | MrBeast | match captions |
+| Sports | 10–35 s | big plays, calls, celebrations | play + celebration | keeps crowd | MrBeast (85 %) | match captions |
+| Tech / AI | 20–50 s | demos, capabilities, hot takes | the demo result | voice focus | Ali Abdaal | match captions |
+| News / Commentary | 20–60 s | heated exchanges, rebuttals | a full sentence | voice focus | TikTok box | match captions |
+| Reaction | 15–35 s | the reactor's peak moment | the reaction | keeps ambience | MrBeast | match captions |
+| Vlog / Lifestyle | 20–45 s | story beats, reveals, travel moments | the reveal | keeps ambience | Gadzhi | match captions |
+| Music / Performance | 15–35 s | drops, vocal runs, the chorus | a phrase boundary | untouched mix | Karaoke fill | match captions |
 
 For the chosen category:
 - the AI prompts get a brief for that genre: what goes viral, how to open, where to end, what to avoid;
@@ -128,12 +128,23 @@ For the chosen category:
 
 **Keyword colours.** For each clip the AI names 1–4 punch words (a number, a name, the key word). Those words are coloured in the captions, e.g. green for Bold Pop, Hormozi and MrBeast, yellow for the box styles and pink for Neon. Clean, Cine, Gadzhi and One word stay single-colour. Turn this off with `render.polish: false`.
 
-**Size.** 60–160 % of the style's designed size. Bigger text puts fewer words on a line.
+**Caption size.** 30–160 % of the style's designed size (shortcuts: tiny 45 %, small 70 %, as designed, big 125 %). Bigger text puts fewer words on a line.
 
-**Position.**
-- **safe lower** (the default) keeps captions above the TikTok/Reels/Shorts buttons and caption area.
-- **bottom** is the old lower edge.
-- **middle** and **top** are also available.
+**Caption height.** A slider from 4 % (top edge) to 96 % (bottom edge): where the middle of the caption line sits, measured from the top. Shortcuts: top 14 %, middle 50 %, **safe lower 66 %** (the default: above the TikTok/Reels/Shorts buttons), bottom 80 %, very bottom 90 %.
+
+**Hook title.** Each clip gets the AI's hook line for its first 5 seconds (untick **hook on every clip** to turn it off):
+- **Style.** **Match captions** (the default) copies the caption style you picked: its font, colours, outline and case, with no box. Two sentences ("It's easy to win now. Here's why.") go on two lines, the second in the caption's highlight colour. Other box-less looks: Bold, MrBeast, Neon, Clean, Yellow, Outline, Outline+. The boxed ones (Pills, White/Dark/Yellow/Red card) are still there.
+- **Size.** 50–160 %.
+- **Height.** The same kind of slider (4–92 %, default **16 %** = top). **auto (off faces)** puts it wherever it covers no face and no caption.
+
+The preview next to the sliders shows the hook and the captions where they will land. Every hook can be changed later from the clip's **hook** button (text, style, font, height, size, duration).
+
+**Spoken language.** Under the style picker:
+- **Auto-detect** (the default): Whisper guesses from the first 30 seconds.
+- **Hinglish (Roman):** for Hindi/Hinglish videos. The speech is transcribed as Hindi, then every Hindi word is written in Roman letters the way people type it ("kuch bhi nahi ho raha"); English words keep their English spelling. Titles and hooks come back in Hinglish too.
+- **Hindi (देवनागरी)** and **English** force that language.
+
+Pick the language for mixed Hindi/English videos: left on auto, Whisper may decide "English" and translate the Hindi parts instead of writing what was said.
 
 You can still restyle any finished clip from its **subtitles** button. The same styles are there, and a hook edit or recut keeps the look the job was made with.
 
@@ -178,7 +189,7 @@ How the clips are chosen:
 - Jobs stay for `processing.job_retention_seconds` (30 days as configured), then they are deleted. Download or upload what you want to keep.
 
 ### Hindi and Hinglish podcasts
-Hindi is transcribed in Devanagari. Sentences end on `।` as well as `. ! ?`, captions and cards use a Devanagari font installed on the system (e.g. Noto Sans Devanagari), and titles are written in the language of the episode. The "starts mid-thought" word check is English-only; the sentence and pause checks apply to every language.
+Pick **Hinglish (Roman)** under *spoken language* to get captions, titles and hooks in Roman letters ("kuch bhi nahi"), the usual style for Indian Shorts and Reels (section 4.1). With **Hindi**, the speech is transcribed in Devanagari. Sentences end on `।` as well as `. ! ?`, captions and cards use a Devanagari font installed on the system (e.g. Noto Sans Devanagari), and titles are written in the language of the episode. The "starts mid-thought" word check is English-only; the sentence and pause checks apply to every language.
 
 ## 5. Reviewing and finishing a clip (the clip card)
 
@@ -277,6 +288,32 @@ When a job finishes, the best clips are uploaded:
 Scheduled or public publishing only happens when the job's rights allow it; otherwise clips go up private. The result appears in the job log and on the clip card.
 
 ## 8. Performance
+
+**Frame rate.** Talking categories (podcast, business, motivation, education, spiritual, comedy, IRL, tech, news, reaction, vlog, and Auto) render at **30 fps**: the same look on a phone, about half the decode and encode work per clip. Gaming, sports and music keep the source's rate (60 fps). `render.max_fps` in the config overrides it (`30`, `60`, or `0` = always the source's rate). The download keeps the best resolution either way.
+
+**Transcription on a GPU** decodes 8 segments at once (`transcription.batch_size`, about 2–4x faster than one at a time; `0` turns it off).
+
+### More AI keys, tried in order (failover)
+
+When Gemini is busy ("503 high demand") or a key's free quota runs out, ClipForge can move to another key or provider on its own. Add numbered keys to the `.env` file next to the config (on Windows: `\\wsl.localhost\Ubuntu-24.04\home\<you>\openshorts\.env`, in Notepad), then restart:
+
+```
+LLM_1_API_KEY=AIza...            # Gemini key (the provider is found from the key)
+LLM_2_API_KEY=AIza...            # a second Gemini key, another Google account
+LLM_3_API_KEY=gsk_...            # Groq (free tier)
+LLM_3_MODEL=llama-3.3-70b-versatile
+LLM_4_PROVIDER=openrouter
+LLM_4_API_KEY=sk-or-...
+LLM_4_MODEL=google/gemini-2.5-flash
+LLM_5_BASE_URL=http://localhost:11434/v1   # any OpenAI-compatible server (Ollama ...)
+LLM_5_MODEL=qwen2.5:14b
+```
+
+- They are tried **in number order**. A busy, out-of-quota, refused or retired one hands the same request to the next at once; a bad key is not asked again during that request. When all of them are busy, the list is tried again after a minute (up to 4 rounds).
+- Per slot: `_API_KEY`, `_MODEL` (required except for Gemini, which uses `llm.gemini.model`), `_PROVIDER` (gemini, openai, openrouter, groq, deepseek, mistral, together, cerebras, xai, ollama; found from the key when left out) and `_BASE_URL` (any OpenAI-compatible server).
+- **Which steps can use which keys:** picking the moments and Hinglish romanizing use every slot. Steps that send video or frames to the AI (layout picker, silent-video pass, burned-subtitle check) need Gemini, so they move between your Gemini keys only.
+- Without numbered keys nothing changes: `llm.gemini.api_key` works as before. A Gemini key in the config that is not in the list is tried last.
+- The job log names the slot that answered (e.g. `✅ clip selection: answered by LLM_3 groq/llama-3.3-70b-versatile`), never the key.
 
 **Settings → YouTube · ClipForge** shows:
 - the connection state and today's upload count;

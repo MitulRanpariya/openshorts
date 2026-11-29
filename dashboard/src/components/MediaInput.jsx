@@ -6,7 +6,17 @@ import SourceCost from './SourceCost';
 import { useAuth } from '../contexts/AuthContext';
 import { FREE_CLIPS_PER_VIDEO, FREE_CLIPS_QUIET, MAX_CLIPS_PER_VIDEO } from '../lib/clipProgress';
 import ClipStylePicker from './ClipStylePicker';
-import { categoryById, CATEGORIES, JOB_CAPTION_PRESETS } from '../lib/clipOptions';
+import { categoryById, CATEGORIES, JOB_CAPTION_PRESETS, CAPTION_SCALE, captionY } from '../lib/clipOptions';
+import { HOOK_STYLES, DEFAULT_HOOK_STYLE, HOOK_POSITION_Y, HOOK_SIZE_RANGE, HOOK_Y_RANGE } from '../lib/hookStyles';
+
+// What Whisper is told the video speaks (TRANSCRIBE_LANGUAGE). Hinglish =
+// Hindi transcribed, then written in Roman letters ("kuch bhi nahi").
+const LANGUAGES = [
+    { value: 'auto', label: 'Auto-detect' },
+    { value: 'hinglish', label: 'Hinglish (Roman: "kuch bhi nahi")' },
+    { value: 'hi', label: 'Hindi (देवनागरी)' },
+    { value: 'en', label: 'English' },
+];
 
 const stored = (key, fallback, ok = () => true) => {
     try {
@@ -66,8 +76,18 @@ export default function MediaInput({ onProcess, isProcessing }) {
     const [autoHook, setAutoHook] = useState(() => {
         try { return localStorage.getItem('os_auto_hook') !== '0'; } catch { return true; }
     });
-    // 'category' = the content category's own hook style (pill for Auto).
-    const [autoHookStyle, setAutoHookStyle] = useState(() => stored('os_auto_hook_style_v3', 'category'));
+    // Hook look, size (%) and height (% from the top, or 'auto' = off faces).
+    const [autoHookStyle, setAutoHookStyle] = useState(() =>
+        stored('os_auto_hook_style_v4', DEFAULT_HOOK_STYLE, (v) => HOOK_STYLES.some((h) => h.value === v)));
+    const [hookSize, setHookSize] = useState(() => {
+        const n = parseInt(stored('os_hook_size', '100'), 10);
+        return Number.isFinite(n) && n >= HOOK_SIZE_RANGE.min && n <= HOOK_SIZE_RANGE.max ? n : 100;
+    });
+    const [hookPosition, setHookPosition] = useState(() => stored('os_hook_position',
+        String(HOOK_POSITION_Y.top),
+        (v) => v === 'auto' || (Number(v) >= HOOK_Y_RANGE.min && Number(v) <= HOOK_Y_RANGE.max)));
+    const [language, setLanguage] = useState(() =>
+        stored('os_language', 'auto', (v) => LANGUAGES.some((l) => l.value === v)));
     // Content category + caption look, chosen before generating (ClipStylePicker).
     const [category, setCategoryState] = useState(() =>
         stored('os_category', 'auto', (v) => CATEGORIES.some((c) => c.id === v)));
@@ -75,9 +95,11 @@ export default function MediaInput({ onProcess, isProcessing }) {
         stored('os_caption_preset', 'default', (v) => JOB_CAPTION_PRESETS.some((p) => p.id === v)));
     const [captionSize, setCaptionSize] = useState(() => {
         const n = parseInt(stored('os_caption_size', '100'), 10);
-        return Number.isFinite(n) && n >= 60 && n <= 160 ? n : 100;
+        return Number.isFinite(n) && n >= CAPTION_SCALE.min && n <= CAPTION_SCALE.max ? n : 100;
     });
-    const [captionPosition, setCaptionPosition] = useState(() => stored('os_caption_position', 'lower'));
+    // A number (% of the height from the top); an old stored name maps to its number.
+    const [captionPosition, setCaptionPosition] = useState(() =>
+        String(captionY(stored('os_caption_position', '66'))));
     // Picking a category moves the caption look to the one it recommends,
     // until the user picks a look themselves.
     const [presetTouched, setPresetTouched] = useState(() => stored('os_caption_touched', '0') === '1');
@@ -157,10 +179,10 @@ export default function MediaInput({ onProcess, isProcessing }) {
             clipMinSeconds: clipMinSeconds || null,
             clipMaxSeconds: clipMaxSeconds || null,
             autoHook,
-            // The category's hook style unless the user picked one ('pill' for Auto).
-            autoHookStyle: autoHookStyle === 'category'
-                ? (category === 'auto' ? 'pill' : null)
-                : autoHookStyle,
+            autoHookStyle,
+            hookSize,
+            hookPosition,
+            language,
             layout,
             category,
             captionPreset,
@@ -171,7 +193,10 @@ export default function MediaInput({ onProcess, isProcessing }) {
         };
         try {
             localStorage.setItem('os_auto_hook', autoHook ? '1' : '0');
-            localStorage.setItem('os_auto_hook_style_v3', autoHookStyle);
+            localStorage.setItem('os_auto_hook_style_v4', autoHookStyle);
+            localStorage.setItem('os_hook_size', String(hookSize));
+            localStorage.setItem('os_hook_position', hookPosition);
+            localStorage.setItem('os_language', language);
             localStorage.setItem('os_layout', layout);
             localStorage.setItem('os_category', category);
             localStorage.setItem('os_caption_preset', captionPreset);
@@ -356,7 +381,27 @@ export default function MediaInput({ onProcess, isProcessing }) {
                     onCaptionSize={setCaptionSize}
                     captionPosition={captionPosition}
                     onCaptionPosition={setCaptionPosition}
+                    autoHook={autoHook}
+                    onAutoHook={setAutoHook}
+                    hookStyle={autoHookStyle}
+                    onHookStyle={setAutoHookStyle}
+                    hookSize={hookSize}
+                    onHookSize={setHookSize}
+                    hookPosition={hookPosition}
+                    onHookPosition={setHookPosition}
                 />
+
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                    <span className="text-xs text-ink2">spoken language (captions)</span>
+                    <select
+                        value={language}
+                        onChange={(e) => setLanguage(e.target.value)}
+                        className="input-field !w-auto text-xs py-1.5"
+                        aria-label="spoken language"
+                    >
+                        {LANGUAGES.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
+                    </select>
+                </div>
 
                 {/* Advanced generation controls — collapsed by default; blank = AI decides */}
                 <div className="mt-4">
@@ -367,7 +412,7 @@ export default function MediaInput({ onProcess, isProcessing }) {
                     >
                         <ChevronDown size={14} className={`transition-transform ${showAdvanced ? 'rotate-180' : ''}`} />
                         advanced options
-                        {(targetClips || clipMinSeconds || clipMaxSeconds || !autoHook) && (
+                        {(targetClips || clipMinSeconds || clipMaxSeconds) && (
                             <span className="text-brass">·</span>
                         )}
                     </button>
@@ -423,39 +468,6 @@ export default function MediaInput({ onProcess, isProcessing }) {
                                     <option value="screencast">Screen over presenter</option>
                                     <option value="none">Single crop only</option>
                                 </select>
-                            </div>
-                            <div className="col-span-1 sm:col-span-3 flex flex-wrap items-center justify-between gap-3 pt-3 sm:pt-1 border-t border-rule">
-                                <label className="flex items-center gap-2 text-xs text-ink2 cursor-pointer select-none">
-                                    <input
-                                        type="checkbox"
-                                        checked={autoHook}
-                                        onChange={(e) => setAutoHook(e.target.checked)}
-                                        className="w-4 h-4 shrink-0 accent-[var(--color-accent)] cursor-pointer"
-                                    />
-                                    auto hook titles on clips
-                                </label>
-                                {autoHook && (
-                                    <select
-                                        value={autoHookStyle}
-                                        onChange={(e) => setAutoHookStyle(e.target.value)}
-                                        className="input-field !w-auto text-xs py-1.5"
-                                    >
-                                        <option value="category">Category default</option>
-                                        <option value="pill">Pills</option>
-                                        <option value="classic">Classic</option>
-                                        <option value="dark">Dark</option>
-                                        <option value="yellow">Yellow</option>
-                                        <option value="red">Red</option>
-                                        <option value="outline">Outline</option>
-                                        <option value="outline_yellow">Outline+</option>
-                                    </select>
-                                )}
-                                {autoHook && (
-                                    <p className="w-full text-[11px] leading-relaxed text-muted">
-                                        You can change each clip&apos;s hook text, style, position and size
-                                        afterwards with its hook button.
-                                    </p>
-                                )}
                             </div>
                         </div>
                     )}

@@ -1,6 +1,7 @@
 """Tests for hook overlay text handling (emoji runs, long-word wrapping,
 visual styles, bitmap-emoji scaling, image generation)."""
 import os
+from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -62,7 +63,15 @@ class TestHookStyles:
     def test_expected_style_names(self):
         assert set(HOOK_STYLES) == {
             "pill", "classic", "dark", "yellow", "red", "outline", "outline_yellow",
+            "caption", "bold", "mrbeast", "neon", "clean", "yellow_text",
         }
+
+    def test_dashboard_mirrors_every_style(self):
+        root = Path(__file__).resolve().parent.parent / "dashboard" / "src"
+        for rel in ("lib/hookStyles.js", "remotion/compositions/HookOverlay.tsx"):
+            text = (root / rel).read_text(encoding="utf-8")
+            for name in HOOK_STYLES:
+                assert name in text, (rel, name)
 
     def test_pill_is_one_box_per_line_in_the_bundled_sans(self):
         look = HOOK_STYLES["pill"]
