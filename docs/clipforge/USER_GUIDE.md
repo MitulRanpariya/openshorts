@@ -14,6 +14,9 @@ ClipForge is your self-hosted podcast clipping studio, built on OpenShorts. It:
 > parts that genuinely help a channel are picking strong moments and adding your own commentary
 > or context. ClipForge makes both fast; the editorial judgement stays yours.
 
+> **Windows 11 + NVIDIA GPU?** Follow [WINDOWS_SETUP.md](WINDOWS_SETUP.md) instead of
+> section 1: one script installs and runs everything (WSL2 + CUDA).
+
 ---
 
 ## 1. First-time setup (once)

@@ -123,6 +123,17 @@ def _decode(source, start, end):
     return data[: data.size - data.size % 2].reshape(-1, 2).T.copy()
 
 
+def device():
+    """cuda when a GPU is usable (VOICE_FOCUS_DEVICE=cpu forces the CPU)."""
+    if os.environ.get("VOICE_FOCUS_DEVICE", "auto").strip().lower() == "cpu":
+        return "cpu"
+    try:
+        import torch
+        return "cuda" if torch.cuda.is_available() else "cpu"
+    except Exception:
+        return "cpu"
+
+
 def _separate(wav):
     import torch
     from demucs.apply import apply_model
@@ -134,9 +145,26 @@ def _separate(wav):
     x = torch.from_numpy(wav)
     ref = x.mean(0)
     mean, std = float(ref.mean()), float(ref.std()) or 1.0
-    with torch.no_grad():
-        out = apply_model(model, ((x - mean) / std)[None], shifts=0, split=True,
-                          overlap=0.25, progress=False)[0]
+
+    def run(dev):
+        with torch.no_grad():
+            return apply_model(model, ((x - mean) / std)[None], shifts=0, split=True,
+                               overlap=0.25, progress=False, device=dev)[0].cpu()
+
+    dev = device()
+    try:
+        out = run(dev)
+    except RuntimeError as e:
+        # A small card (4 GB) can be full while a clip renders next to this:
+        # the CPU gives the same result, only slower.
+        if dev != "cuda":
+            raise
+        print(f"   🎙️ Voice focus: GPU busy ({str(e)[:60]}); separating on the CPU.")
+        torch.cuda.empty_cache()
+        out = run("cpu")
+    finally:
+        if dev == "cuda":
+            torch.cuda.empty_cache()
     out = out * std + mean
     voice = out[model.sources.index("vocals")].numpy()
     rest = out.sum(0).numpy() - voice
