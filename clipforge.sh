@@ -115,6 +115,12 @@ cmd_setup() {
   fi
   uv pip install --python "$PY" --no-deps -r "$ROOT/requirements-billing.txt" || true
   uv pip install --python "$PY" pytest
+  # yt-dlp must keep up with YouTube (its JS challenge changes every few weeks
+  # and an old build downloads slowly or not at all): newest stable release on
+  # every setup/update, as the Docker image does. The locked one stays if
+  # this fails (offline).
+  uv pip install --python "$PY" --upgrade --no-deps yt-dlp yt-dlp-ejs ||
+    echo "    (could not upgrade yt-dlp; keeping $("$PY" -c 'import yt_dlp; print(yt_dlp.version.__version__)'))"
   # Voice focus (voice_focus.py): Demucs separates speech from a music bed.
   # --no-deps: it runs on the torch above, without torchaudio.
   uv pip install --python "$PY" --no-deps demucs==4.1.0 julius==0.2.8 einops==0.8.2 \
