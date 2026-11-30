@@ -5,6 +5,7 @@ import asyncio
 import os
 import shutil
 import subprocess
+import tempfile
 
 import pytest
 from PIL import Image
@@ -112,6 +113,31 @@ def test_two_sentences_go_on_two_lines():
     assert lines == ["It's easy to win now.", "Here's why."]
     flags = hooks._accent_flags(lines)
     assert flags == [[False] * 5, [True, True]]
+
+
+def test_one_sentence_hook_still_shows_the_accent_colour():
+    # Most AI hooks are one sentence: the lower line (or second half) takes
+    # the picked colour instead of the whole hook staying white.
+    assert hooks._accent_flags(["The feeling that I said", "something and I did it."]) == \
+        [[False] * 5, [True] * 5]
+    assert hooks._accent_flags(["Why you don't need motivation"]) == \
+        [[False, False, True, True, True]]
+    assert hooks._accent_flags(["Wow."]) == [[False]]
+    look = hooks.text_look("bold")
+    path = os.path.join(tempfile.mkdtemp(), "h.png")
+    _, w, h = hooks.create_hook_image("The feeling that I said something and I did it.", 972,
+                                      path, style="bold")
+    img = Image.open(path).convert("RGBA")
+    colours = {img.getpixel((x, y))[:3] for x in range(w) for y in range(h)
+               if img.getpixel((x, y))[3] == 255}
+    assert look["accent"] in colours and look["text"] in colours
+
+
+def test_dashboard_previews_use_the_same_accent_rule():
+    root = os.path.join(os.path.dirname(__file__), "..", "dashboard", "src")
+    for rel in ("lib/hookStyles.js", "remotion/compositions/HookOverlay.tsx"):
+        src = open(os.path.join(root, rel), encoding="utf-8").read()
+        assert "words.length / 2" in src, rel
 
 
 def test_balanced_wrap_leaves_no_lonely_word():

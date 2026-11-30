@@ -16,7 +16,8 @@ const SAMPLE = [
     { w: '97%', role: 'emphasis' },
     { w: 'of', role: 'plain' },
 ];
-const HOOK_SAMPLE = 'Nobody tells you this. Here is why.';
+// One sentence, like most AI hooks: shows the accent on its second half.
+const HOOK_SAMPLE = 'Nobody tells you this about success';
 
 const caseOf = (p, w) => (p.upper ? w.toUpperCase() : p.lower ? w.toLowerCase() : w);
 

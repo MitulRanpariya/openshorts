@@ -264,7 +264,8 @@ const HookBox: React.FC<HookBoxProps> = ({ config, displayFrames }) => {
 };
 
 /** A box-less hook (hooks.py _draw_text_look): outline, soft shadow or
- * glow, and the accent colour from the second sentence on. */
+ * glow, and the accent colour from the second sentence on (or the second
+ * half of a one-sentence hook). */
 const TextLook: React.FC<{ look: HookTextLook; text: string; fontSize: number }> = ({
   look,
   text,
@@ -274,12 +275,17 @@ const TextLook: React.FC<{ look: HookTextLook; text: string; fontSize: number }>
   const shadows: string[] = [];
   if (look.glow) shadows.push(`0 0 ${fontSize * 0.25}px ${look.glow}`, `0 0 ${fontSize * 0.5}px ${look.glow}`);
   if (look.shadow) shadows.push(`0 ${fontSize * 0.06}px ${fontSize * 0.14}px rgba(0,0,0,0.7)`);
+  // hooks._accent_flags: the second sentence on, else the second half.
   let accented = false;
-  const words = text.split(/\s+/).filter(Boolean).map((w) => {
+  let words = text.split(/\s+/).filter(Boolean).map((w) => {
     const out = { w, accent: accented };
     if (/[.!?:]["'”’)]*$/.test(w)) accented = true;
     return out;
   });
+  if (!words.some((x) => x.accent) && words.length >= 2) {
+    const half = Math.floor(words.length / 2);
+    words = words.map((x, i) => ({ ...x, accent: i >= half }));
+  }
   return (
     <span
       style={{

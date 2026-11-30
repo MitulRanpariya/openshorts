@@ -329,7 +329,14 @@ def text_look(name, caption_style=None):
 
 
 def _accent_flags(lines):
-    """Per word of the wrapped ``lines``: True from the second sentence on."""
+    """Per word of the wrapped ``lines``: which words take the accent colour.
+
+    Two sentences ("It's easy to win now. Here's why."): the second one on.
+    One sentence, the usual AI hook: its second half, so the colour the user
+    picked always shows. With two or more lines that is the lower half of the
+    lines; on one line, the second half of the words. A one-word hook stays
+    one colour. dashboard/src/lib/hookStyles.js ``accentWords`` and the
+    Remotion HookOverlay follow the same rule."""
     flags, seen_end = [], False
     for line in lines:
         row = []
@@ -338,7 +345,15 @@ def _accent_flags(lines):
             if word.rstrip("\"'”’)").endswith((".", "!", "?", ":")):
                 seen_end = True
         flags.append(row)
-    return flags   # a one-sentence hook stays one colour (all False)
+    if any(any(row) for row in flags):
+        return flags
+    if len(lines) >= 2:
+        first = len(lines) // 2
+        return [[i >= first] * len(row) for i, row in enumerate(flags)]
+    row = flags[0] if flags else []
+    if len(row) < 2:
+        return flags
+    return [[j >= len(row) // 2 for j in range(len(row))]]
 
 
 _SENTENCE_RE = re.compile(r"(?<=[.!?:])\s+")

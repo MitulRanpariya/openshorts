@@ -2,7 +2,8 @@
 // (tests/test_hooks.py checks every server style is named here).
 //
 // text: true = no box, drawn like a caption (outline / shadow / glow), the
-// second sentence in `accent`. "caption" copies the clip's caption look.
+// second sentence (or the second half of a one-sentence hook) in `accent`.
+// "caption" copies the clip's caption look.
 
 export const HOOK_STYLES = [
     { value: 'caption', label: 'Match captions', text: true, font: 'anton', color: '#FFFFFF', accent: '#FFE500', outline: 0.07, shadow: true, upper: true, match: true },
@@ -66,15 +67,20 @@ export const HOOK_POSITION_Y = { top: 16, center: 50, bottom: 74 };
 export const HOOK_Y_RANGE = { min: 4, max: 92 };
 export const HOOK_SIZE_RANGE = { min: 50, max: 160, step: 5 };
 
-// Hook text split the way the server colours it: words from the second
-// sentence on are accented.
+// Hook text split the way the server colours it (hooks._accent_flags): from
+// the second sentence on, or, for a one-sentence hook, its second half, so
+// the accent colour always shows. The server splits a wrapped hook at a line
+// break, so this preview is close but can differ by a word.
 export function accentWords(text) {
     let seen = false;
-    return String(text || '').split(/\s+/).filter(Boolean).map((w) => {
+    const words = String(text || '').split(/\s+/).filter(Boolean).map((w) => {
         const out = { w, accent: seen };
         if (/[.!?:]["'”’)]*$/.test(w)) seen = true;
         return out;
     });
+    if (words.some((x) => x.accent) || words.length < 2) return words;
+    const half = Math.floor(words.length / 2);
+    return words.map((x, i) => ({ ...x, accent: i >= half }));
 }
 
 // Inline CSS for one hook rendered `px` tall (font size in CSS px).
