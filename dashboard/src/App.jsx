@@ -1314,6 +1314,8 @@ function App() {
         auto_hook_position: data.autoHook ? (data.hookPosition || null) : null,
         // What the video speaks ('auto' = Whisper detects it).
         language: data.language && data.language !== 'auto' ? data.language : null,
+        // Perfect story finder, stated both ways (absent = the server default).
+        story_finder: data.storyFinder ? '1' : '0',
       };
 
       if (data.type === 'url') {

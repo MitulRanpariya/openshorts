@@ -88,6 +88,9 @@ export default function MediaInput({ onProcess, isProcessing }) {
         (v) => v === 'auto' || (Number(v) >= HOOK_Y_RANGE.min && Number(v) <= HOOK_Y_RANGE.max)));
     const [language, setLanguage] = useState(() =>
         stored('os_language', 'auto', (v) => LANGUAGES.some((l) => l.value === v)));
+    // Perfect story finder: whole stories instead of window slices (server:
+    // story_finder.py). Off = the standard picker, exactly as before.
+    const [storyFinder, setStoryFinder] = useState(() => stored('os_story_finder', '0') === '1');
     // Content category + caption look, chosen before generating (ClipStylePicker).
     const [category, setCategoryState] = useState(() =>
         stored('os_category', 'auto', (v) => CATEGORIES.some((c) => c.id === v)));
@@ -183,6 +186,7 @@ export default function MediaInput({ onProcess, isProcessing }) {
             hookSize,
             hookPosition,
             language,
+            storyFinder,
             layout,
             category,
             captionPreset,
@@ -197,6 +201,7 @@ export default function MediaInput({ onProcess, isProcessing }) {
             localStorage.setItem('os_hook_size', String(hookSize));
             localStorage.setItem('os_hook_position', hookPosition);
             localStorage.setItem('os_language', language);
+            localStorage.setItem('os_story_finder', storyFinder ? '1' : '0');
             localStorage.setItem('os_layout', layout);
             localStorage.setItem('os_category', category);
             localStorage.setItem('os_caption_preset', captionPreset);
@@ -390,6 +395,27 @@ export default function MediaInput({ onProcess, isProcessing }) {
                     hookPosition={hookPosition}
                     onHookPosition={setHookPosition}
                 />
+
+                <div className="mt-4 flex items-start justify-between gap-3 rounded-lg border border-rule2 px-3 py-2.5">
+                    <div className="min-w-0">
+                        <p className="text-xs text-ink">Perfect story finder</p>
+                        <p className="text-[11px] text-muted leading-snug mt-0.5">
+                            {storyFinder
+                                ? 'Each clip is one whole story: starts where the topic starts, ends after the payoff. ~30 s, max 60 s, long stories tightened with jump cuts.'
+                                : 'Off: the standard clip picker.'}
+                        </p>
+                    </div>
+                    <button
+                        type="button"
+                        role="switch"
+                        aria-checked={storyFinder}
+                        aria-label="Perfect story finder"
+                        onClick={() => setStoryFinder((v) => !v)}
+                        className={`relative shrink-0 mt-0.5 h-5 w-9 rounded-full transition-colors ${storyFinder ? 'bg-[var(--color-accent)]' : 'bg-[var(--color-rule-2)]'}`}
+                    >
+                        <span className={`absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform ${storyFinder ? 'translate-x-4' : ''}`} />
+                    </button>
+                </div>
 
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
                     <span className="text-xs text-ink2">spoken language (captions)</span>

@@ -243,8 +243,24 @@ def with_backup_models(chain: List[Slot]) -> List[Slot]:
     return list(chain) + extra
 
 
+def with_lead_models(chain: List[Slot], models) -> List[Slot]:
+    """``models`` on the first Gemini key, ahead of ``chain``: a stage that
+    wants a stronger model (the story finder) asks it first and still has the
+    whole chain behind it when it is busy or out of quota."""
+    first = next((s for s in chain if s.gemini), None)
+    if first is None or not models:
+        return list(chain)
+    lead = []
+    for m in models:
+        if all((s.api_key, s.model) != (first.api_key, m) for s in lead):
+            lead.append(Slot(f"{first.name}+lead", "gemini", first.api_key, m))
+    rest = [s for s in chain if all((s.api_key, s.model) != (x.api_key, x.model) for x in lead)]
+    return lead + rest
+
+
 def generate_json(prompt, schema, label="step", sleep=time.sleep,
-                  call: Callable = None, environ=None):
+                  call: Callable = None, environ=None, lead_models=(), lead_only=False,
+                  rounds=None):
     """``(parsed, cost)`` from the first slot that answers ``prompt`` with
     JSON matching ``schema``.
 
@@ -252,13 +268,19 @@ def generate_json(prompt, schema, label="step", sleep=time.sleep,
     (busy, quota, bad key, retired model, timeout) moves on to the next slot
     at once. When every slot failed on something that passes (busy, quota,
     timeout) the whole list is tried again after a pause, a few rounds. A
-    Gemini policy block is tried on the non-Gemini slots, then raised."""
+    Gemini policy block is tried on the non-Gemini slots, then raised.
+    ``lead_models``: Gemini models asked first (``with_lead_models``);
+    ``lead_only``: those alone. ``rounds``: overrides GEMINI_OVERLOAD_ROUNDS
+    (the pause stays GEMINI_OVERLOAD_PAUSE_SECONDS)."""
     import gemini_worker
     call = call or _call_slot
-    chain = with_backup_models(slots(environ))
+    chain = with_lead_models(with_backup_models(slots(environ)), list(lead_models or ()))
+    if lead_only:
+        chain = [s for s in chain if s.name.endswith("+lead")]
     if not chain:
         raise RuntimeError("No AI provider configured: set GEMINI_API_KEY or LLM_1_API_KEY.")
-    rounds, pause = _rounds()
+    rounds_default, pause = _rounds()
+    rounds = max(1, int(rounds)) if rounds else rounds_default
     dead, blocked, last = set(), None, None
     for round_no in range(1, rounds + 1):
         if round_no > 1:

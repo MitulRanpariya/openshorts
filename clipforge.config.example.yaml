@@ -133,6 +133,10 @@ clips:
   category: ""             # default content category for API/MCP jobs: podcast, business,
                            #   motivation, education, spiritual, comedy, gaming, irl, sports,
                            #   tech, news, reaction, vlog, music ("" = auto)
+  story_finder: false      # perfect story finder on by default (the dashboard switch
+                           #   still decides per job): whole stories, ~30 s, max 60 s
+  story_model: ""          # model asked first for stories (default gemini-3.6-flash;
+                           #   "default" = the usual AI chain only)
 
 # Any other environment variable the app reads, verbatim (UPPER_CASE names).
 env: {}

@@ -6413,6 +6413,7 @@ async def process_endpoint(
     auto_hook_position: Optional[str] = Form(None),
     auto_hook_size: Optional[str] = Form(None),
     language: Optional[str] = Form(None),
+    story_finder: Optional[str] = Form(None),
 ):
     api_key = await resolve_gemini(request)
     if not api_key and not (llm_backend.active() and not BILLING_ENABLED):
@@ -6454,6 +6455,7 @@ async def process_endpoint(
         auto_hook_position = body.get("auto_hook_position")
         auto_hook_size = body.get("auto_hook_size")
         language = body.get("language")
+        story_finder = body.get("story_finder")
 
     # Normalize output format (auto = keep pipeline default).
     if output_format not in ("vertical", "horizontal", "square"):
@@ -6622,6 +6624,18 @@ async def process_endpoint(
     if captions is not None and str(captions).lower() in ("0", "false", "no"):
         env["AUTO_CAPTIONS"] = "0"
         print(f"[captions] job={job_id} auto-captions off")
+
+    # Perfect story finder (story_finder.py): whole stories instead of
+    # window slices. The dashboard always sends the switch; a caller that
+    # leaves it out gets the server's default (clips.story_finder in the
+    # config, off unless set), so API/MCP jobs keep their old output.
+    if story_finder is not None and str(story_finder).strip() != "":
+        if str(story_finder).strip().lower() in ("1", "true", "yes", "on"):
+            env["CLIP_STORY_FINDER"] = "1"
+        else:
+            env.pop("CLIP_STORY_FINDER", None)
+    if env.get("CLIP_STORY_FINDER") == "1":
+        print(f"[story-finder] job={job_id} on")
 
     # What the video speaks: Whisper is told instead of guessing from the
     # first 30 s (a Hinglish podcast came out as English translations).

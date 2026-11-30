@@ -148,6 +148,16 @@ Pick the language for mixed Hindi/English videos: left on auto, Whisper may deci
 
 You can still restyle any finished clip from its **subtitles** button. The same styles are there, and a hook edit or recut keeps the look the job was made with.
 
+**Perfect story finder (switch, off by default).** Above the language choice. Off, clips are picked the standard way: the transcript is cut into ~90-second windows and the best 15-60 s moment inside each good window becomes a clip. The sentences are complete, but a clip can be a slice of a longer discussion. On, each clip is one whole story, cut the way an editor does it by hand:
+- it starts where the subject starts (the question, the claim, the first line of the story) and ends right after the payoff;
+- it stays on that one subject;
+- it aims for 25-45 seconds and is never over your maximum (60 s unless you set another in advanced options);
+- a story that is longer is tightened with jump cuts: the side remarks and repeats are cut out, the setup and the payoff stay. The clip editor shows those pieces, and you can change them there.
+
+Every answer is checked before a clip is made: a story that is too long, too short or cut too much is sent back once to be tightened, and dropped if it still does not fit. When fewer stories pass than the video needs (3 for a 10-minute video), the standard picker adds its best clips that do not overlap them; when no AI answers the story step, the job runs as if the switch were off.
+
+Model: Gemini 3.6 Flash is asked first, then 3.8 Flash (same price, ~$0.02 per 15 minutes of video). When both are busy it waits 20 s and asks once more, then uses your usual AI keys (`LLM_1_...`, Flash-Lite). Change it with `clips.story_model` in the config (`default` = your usual keys only), and make the switch start on with `clips.story_finder: true`.
+
 ### 4.2 Voice focus (music under the speaker)
 Many podcasts and talks are published with background music mixed into the voice track. On a phone, the music then sounds fine and the voice sounds quiet.
 

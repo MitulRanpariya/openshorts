@@ -113,6 +113,8 @@ KEY_MAP: dict[str, str] = {
     "clips.source_map": "SOURCE_MAP",
     "clips.sentence_boundaries": "CLIP_REFINE",
     "clips.max_seconds": "CLIP_MAX_SECONDS",
+    "clips.story_finder": "CLIP_STORY_FINDER",
+    "clips.story_model": "STORY_MODEL",
 }
 
 # Keys whose YAML value is a path; the env var receives the file's contents.
@@ -122,7 +124,7 @@ FILE_KEYS = frozenset({"youtube.download_cookies_file"})
 NUMERIC_FLAGS = frozenset({"SPEECH_CLEANUP", "AUDIO_NORMALIZE", "RENDER_QC",
                            "BRAND_AUTO_PACKAGE", "BRAND_AUTO_INTRO", "SOURCE_MAP",
                            "CLIP_REFINE", "YOUTUBE_AUTO_UPLOAD", "YOUTUBE_REQUIRE_KEEP",
-                           "YOUTUBE_USE_FINAL"})
+                           "YOUTUBE_USE_FINAL", "CLIP_STORY_FINDER"})
 # Keys that may be YAML lists (sent on as "a,b,c").
 LIST_KEYS = frozenset({"youtube.schedule_times", "youtube.default_tags"})
 

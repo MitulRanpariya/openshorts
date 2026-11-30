@@ -2036,6 +2036,40 @@ def pro_clip(clip_path, clip, transcript):
             0.0, recut.total_duration(segments))
 
 
+def story_cut(clip_path, clip, transcript):
+    """Join a story's pieces (``clip['story_pieces']``, source times) out of
+    its clean file, which holds the whole story from ``clip['start']``.
+
+    Returns ``(path, transcript, 0.0, length)`` on the joined timeline, the
+    shape ``pro_clip`` returns, or None when there is nothing to join or the
+    cut failed (the clip then ships as the full story). The joined file is a
+    ``recut_`` with a ``recipe``, exactly what a clip-editor trim writes, so
+    later edits, re-captions and hooks see one consistent clip."""
+    pieces = clip.get('story_pieces') or []
+    if len(pieces) < 2:
+        return None
+    import layout_ranges as _layouts
+    import recut
+    try:
+        start, end = float(clip['start']), float(clip['end'])
+        segments = recut.normalize_segments(
+            [{"start": float(p["start"]), "end": float(p["end"])} for p in pieces])
+        rebased = recut.rebase_segments(segments, start, end)
+        out_dir = os.path.dirname(clip_path) or "."
+        out_name = f"recut_{int(time.time())}_{uuid.uuid4().hex[:6]}_{os.path.basename(clip_path)}"
+        out_path = os.path.join(out_dir, out_name)
+        recut.run_cut_concat(clip_path, rebased, out_path, out_dir, audio_processed=True)
+    except Exception as e:  # noqa: BLE001 - the full story is still a good clip
+        print(f"   ℹ️ Story cuts skipped ({type(e).__name__}: {e}) — the full story ships.")
+        return None
+    clip['recipe'] = {"v": 1, "segments": segments,
+                      "canonical_range": {"start": start, "end": end}}
+    clip['layout_ranges'] = _layouts.remap(clip.get('layout_ranges') or [], rebased)
+    total = recut.total_duration(segments)
+    print(f"   ✂️ Story tightened: {len(segments)} pieces, {end - start:.1f}s → {total:.1f}s")
+    return out_path, recut.virtual_transcript(transcript, segments), 0.0, total
+
+
 def trim_subtitle_band(input_video, band):
     """Copy of a cut clip without the source's burned-in subtitle band.
 
@@ -2953,6 +2987,117 @@ def score_batch_size():
 
 
 def get_viral_clips(transcript_result, video_duration, viewer_clips=None):
+    """The clips of a transcript: the perfect story finder when the job asked
+    for it (``CLIP_STORY_FINDER=1``), else the classic two-pass picker.
+
+    Story mode keeps the classic picker as its safety net: when the stories
+    that pass every check are fewer than the job's floor, the best
+    non-overlapping classic clips fill the gap; when no AI answers the story
+    pass at all, the job runs exactly as it would without the switch."""
+    import story_finder
+    if not story_finder.enabled():
+        return _two_pass_clips(transcript_result, video_duration, viewer_clips=viewer_clips)
+    stories = _story_clips(transcript_result, video_duration)
+    if stories is None:
+        print("   Story finder unavailable: using the standard clip picker.")
+        return _two_pass_clips(transcript_result, video_duration, viewer_clips=viewer_clips)
+    floor, _cap = story_finder.clip_counts(video_duration)
+    if len(stories["shorts"]) >= floor:
+        return stories
+    print(f"   {len(stories['shorts'])} story(ies) passed; the standard picker fills up "
+          f"to {floor}.")
+    classic = _two_pass_clips(transcript_result, video_duration, viewer_clips=viewer_clips)
+    return merge_story_and_classic(stories, classic, floor)
+
+
+def merge_story_and_classic(stories, classic, floor):
+    """``stories`` plus the best-scoring ``classic`` clips that overlap no
+    story, until ``floor`` clips; the clips come back in transcript order."""
+    shorts = list((stories or {}).get("shorts") or [])
+    extra = sorted((classic or {}).get("shorts") or [],
+                   key=lambda c: -float(c.get("predicted_score") or 0))
+
+    def clash(a, b):
+        s, e = max(a["start"], b["start"]), min(a["end"], b["end"])
+        shorter = min(a["end"] - a["start"], b["end"] - b["start"]) or 1.0
+        return e - s > 0.25 * shorter
+
+    for c in extra:
+        if len(shorts) >= floor:
+            break
+        if not any(clash(c, s) for s in shorts):
+            shorts.append(c)
+    shorts.sort(key=lambda c: float(c.get("start") or 0))
+    out = dict(stories or {})
+    out["shorts"] = shorts
+    if (classic or {}).get("source_map"):
+        out["source_map"] = classic["source_map"]
+    costs = [x for x in ((stories or {}).get("cost_analysis"),
+                         (classic or {}).get("cost_analysis")) if x]
+    if costs:
+        out["cost_analysis"] = {
+            "input_tokens": sum(c.get("input_tokens", 0) for c in costs),
+            "output_tokens": sum(c.get("output_tokens", 0) for c in costs),
+            "total_cost": sum(c.get("total_cost", 0) for c in costs),
+            "model": " + ".join(dict.fromkeys(str(c.get("model")) for c in costs)),
+        }
+    return out
+
+
+def _story_clips(transcript_result, video_duration):
+    """The story finder's clips in the pipeline's shape, or None when no AI
+    answered (the caller then runs the classic picker)."""
+    import story_finder
+    language = prompt_language(transcript_result)
+    words = [{'w': w['word'], 's': w['start'], 'e': w['end']}
+             for seg in transcript_result.get('segments') or [] for w in seg.get('words') or []]
+    if not words:
+        return None
+    min_secs, max_secs = clip_duration_bounds()
+    import clip_categories
+    leads = story_finder.lead_models()
+    print(f"\U0001f4d6 Perfect story finder: whole stories, {min_secs:.0f}-{max_secs:.0f}s "
+          f"({' → '.join(leads + ['usual AI chain']) if leads else 'usual AI chain'}) "
+          f"| language: {language}")
+    try:
+        found = story_finder.find(words, video_duration, language, min_secs=min_secs,
+                                  max_secs=max_secs, context=clip_categories.brief())
+    except gemini_worker.GeminiBlockedError:
+        raise
+    except Exception as e:  # noqa: BLE001 - the classic picker is the safety net
+        print(f"⚠️ Story finder failed ({type(e).__name__}: {str(e)[:160]})")
+        return None
+    if found is None:
+        return None
+    _floor, cap = story_finder.clip_counts(video_duration)
+    shorts = found["shorts"]
+    if len(shorts) > cap:
+        shorts = trim_to_best(shorts, cap)
+        print(f"   Kept the {cap} strongest stories.")
+    costs = found.get("costs") or []
+    models = list(dict.fromkeys(str(c.get("model")) for c in costs if c.get("model")))
+    result = {"shorts": shorts, "selection": "story"}
+    if costs:
+        result["cost_analysis"] = {
+            "input_tokens": sum(c.get("input_tokens", 0) for c in costs),
+            "output_tokens": sum(c.get("output_tokens", 0) for c in costs),
+            "total_cost": sum(c.get("total_cost", 0) for c in costs),
+            "model": " + ".join(models) or "story finder",
+        }
+    cut = sum(1 for s in shorts if s.get("story_pieces"))
+    print(f"\U0001f4d6 {len(shorts)} complete stor{'y' if len(shorts) == 1 else 'ies'} "
+          f"from {found['calls']} call(s) ({', '.join(models) or 'AI chain'}); "
+          f"{cut} tightened with jump cuts"
+          + (f"; cost ${result['cost_analysis']['total_cost']:.4f}" if costs else ""))
+    for s in shorts:
+        st = s["story"]
+        print(f"   📖 {s['start']:.1f}-{s['end']:.1f}s → {st['kept_seconds']:.0f}s"
+              f"{' in ' + str(st['pieces']) + ' pieces' if st['pieces'] > 1 else ''}: "
+              f"{s['video_title_for_youtube_short']}")
+    return result
+
+
+def _two_pass_clips(transcript_result, video_duration, viewer_clips=None):
     """Two-pass clip selection: score transcript windows, then detail the best.
 
     Windowing gives even coverage on long videos (a single call over the whole
@@ -3907,7 +4052,14 @@ if __name__ == '__main__':
                     # on, and the timeline they are laid on (its cuts); the
                     # canonical reframe stays, it is the clip's normal mode.
                     base_path, words, w_start, w_end = clip_final_path, transcript, start, end
-                    pro = pro_clip(clip_final_path, clip, transcript) if success else None
+                    # A story tightened with jump cuts (story_finder): its
+                    # pieces joined from the full story just rendered. Pro
+                    # mode re-edits a continuous clip, so a cut story skips it.
+                    told = story_cut(clip_final_path, clip, transcript) if success else None
+                    if told:
+                        deliver_path = base_path = told[0]
+                        words, w_start, w_end = told[1:]
+                    pro = pro_clip(clip_final_path, clip, transcript) if success and not told else None
                     cap_style = None
                     if pro:
                         deliver_path = base_path = pro[0]
