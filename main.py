@@ -2036,38 +2036,71 @@ def pro_clip(clip_path, clip, transcript):
             0.0, recut.total_duration(segments))
 
 
-def story_cut(clip_path, clip, transcript):
-    """Join a story's pieces (``clip['story_pieces']``, source times) out of
-    its clean file, which holds the whole story from ``clip['start']``.
+def cut_story(input_video, out_path, pieces, clip_number, workdir):
+    """Cut a story's pieces straight from the source and join them into
+    ``out_path``, the file the reframe reads, like ``cut_clip`` for one range.
 
-    Returns ``(path, transcript, 0.0, length)`` on the joined timeline, the
-    shape ``pro_clip`` returns, or None when there is nothing to join or the
-    cut failed (the clip then ships as the full story). The joined file is a
-    ``recut_`` with a ``recipe``, exactly what a clip-editor trim writes, so
-    later edits, re-captions and hooks see one consistent clip."""
-    pieces = clip.get('story_pieces') or []
-    if len(pieces) < 2:
-        return None
-    import layout_ranges as _layouts
-    import recut
+    Quality: each piece goes through ``cut_clip`` exactly like a normal clip
+    and the video is joined by stream copy, so a story with jump cuts gets the
+    same encodes as any clip (cut, reframe, hook/captions) and not one more.
+    The first version joined the pieces out of the finished reframe, which
+    re-encoded every frame once more and visibly softened the picture.
+    The audio alone is re-encoded at the join: each AAC part starts with
+    encoder priming, and copying them end to end leaves a tick at every cut.
+
+    Voice focus runs per piece. Returns the voice-focus report of the first
+    piece it was applied to (or of the first piece)."""
+    import uuid as _uuid
+    import voice_focus
+    token = _uuid.uuid4().hex[:8]
+    parts, report = [], None
+    list_path = os.path.join(workdir, f".story_{clip_number}_{token}.txt")
     try:
-        start, end = float(clip['start']), float(clip['end'])
-        segments = recut.normalize_segments(
-            [{"start": float(p["start"]), "end": float(p["end"])} for p in pieces])
-        rebased = recut.rebase_segments(segments, start, end)
-        out_dir = os.path.dirname(clip_path) or "."
-        out_name = f"recut_{int(time.time())}_{uuid.uuid4().hex[:6]}_{os.path.basename(clip_path)}"
-        out_path = os.path.join(out_dir, out_name)
-        recut.run_cut_concat(clip_path, rebased, out_path, out_dir, audio_processed=True)
-    except Exception as e:  # noqa: BLE001 - the full story is still a good clip
-        print(f"   ℹ️ Story cuts skipped ({type(e).__name__}: {e}) — the full story ships.")
-        return None
+        for k, p in enumerate(pieces):
+            part = os.path.join(workdir, f".story_{clip_number}_{token}_{k}.mp4")
+            focus_path = os.path.join(workdir, f".story_{clip_number}_{token}_{k}.wav")
+            focus_audio, rep = voice_focus.prepare(input_video, p["start"], p["end"], focus_path)
+            if report is None or (rep.get("applied") and not report.get("applied")):
+                report = rep
+            try:
+                cut_clip(input_video, part, p["start"], p["end"], clip_number,
+                         audio_path=focus_audio)
+            finally:
+                if os.path.exists(focus_path):
+                    os.remove(focus_path)
+            parts.append(part)
+        with open(list_path, "w") as f:
+            for part in parts:
+                f.write(f"file '{os.path.abspath(part)}'\n")
+        from ffmpeg_utils import HD_AUDIO_BITRATE, HD_AUDIO_RATE
+        res = subprocess.run(
+            ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", list_path,
+             "-c:v", "copy", "-c:a", "aac", "-b:a", HD_AUDIO_BITRATE, "-ar", HD_AUDIO_RATE,
+             out_path],
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors="replace")
+        if res.returncode != 0 or not os.path.exists(out_path) or os.path.getsize(out_path) < 1024:
+            raise RuntimeError(f"joining the story pieces failed: {(res.stderr or '')[-400:]}")
+    finally:
+        for path in parts + [list_path]:
+            if os.path.exists(path):
+                os.remove(path)
+    return report or {}
+
+
+def story_timeline(clip, transcript):
+    """For a clip cut with ``cut_story``: record its pieces as the clip's
+    ``recipe`` (what a clip-editor trim writes) and return ``(transcript,
+    0.0, length)`` on the joined timeline, for its captions and hook.
+
+    ``canonical_range`` is the FIRST piece: the clean file starts with it, so
+    the editor's fast path (cut the finished clip, no re-render) is right for
+    an edit inside it, and anything else re-renders from the source."""
+    import recut
+    segments = [{"start": round(float(p["start"]), 3), "end": round(float(p["end"]), 3)}
+                for p in clip["story_pieces"]]
     clip['recipe'] = {"v": 1, "segments": segments,
-                      "canonical_range": {"start": start, "end": end}}
-    clip['layout_ranges'] = _layouts.remap(clip.get('layout_ranges') or [], rebased)
-    total = recut.total_duration(segments)
-    print(f"   ✂️ Story tightened: {len(segments)} pieces, {end - start:.1f}s → {total:.1f}s")
-    return out_path, recut.virtual_transcript(transcript, segments), 0.0, total
+                      "canonical_range": dict(segments[0])}
+    return recut.virtual_transcript(transcript, segments), 0.0, recut.total_duration(segments)
 
 
 def trim_subtitle_band(input_video, band):
@@ -4004,26 +4037,39 @@ if __name__ == '__main__':
                 clip_final_path = os.path.join(output_dir, clip_filename)
 
                 try:
-                    # ffmpeg cut — re-encoding for precision on strict seconds
-                    # Voice focus: when a music bed sits under the speaker,
-                    # the cut takes its audio from a voice-forward remix of
-                    # the raw source stretch (voice_focus.py; fails open).
-                    import voice_focus
-                    focus_path = os.path.join(output_dir, f".voicefocus_{i+1}_{os.getpid()}.wav")
-                    focus_audio, clip['voice_focus'] = voice_focus.prepare(
-                        input_video, start, end, focus_path)
+                    # A story tightened with jump cuts (story_finder): its
+                    # pieces are cut from the source and joined BEFORE the
+                    # reframe, so it gets the same encodes as any clip.
+                    told = len(clip.get('story_pieces') or []) > 1
+                    if told:
+                        clip['voice_focus'] = cut_story(input_video, clip_temp_path,
+                                                        clip['story_pieces'], i + 1, output_dir)
+                        print(f"   ✂️ Story tightened: {len(clip['story_pieces'])} pieces, "
+                              f"{end - start:.1f}s → {clip['story']['kept_seconds']:.1f}s")
+                    else:
+                        # ffmpeg cut — re-encoding for precision on strict seconds
+                        # Voice focus: when a music bed sits under the speaker,
+                        # the cut takes its audio from a voice-forward remix of
+                        # the raw source stretch (voice_focus.py; fails open).
+                        import voice_focus
+                        focus_path = os.path.join(output_dir, f".voicefocus_{i+1}_{os.getpid()}.wav")
+                        focus_audio, clip['voice_focus'] = voice_focus.prepare(
+                            input_video, start, end, focus_path)
+                        try:
+                            cut_clip(input_video, clip_temp_path, start, end, i + 1,
+                                     audio_path=focus_audio)
+                        finally:
+                            if os.path.exists(focus_path):
+                                os.remove(focus_path)
                     if clip['voice_focus'].get('applied'):
                         vf_ = clip['voice_focus']
                         print(f"   🎙️ Voice focus: music bed {vf_['gap_db']} dB under the "
                               f"voice → {vf_['gap_after_db']} dB ({vf_['seconds']}s)")
-                    try:
-                        cut_clip(input_video, clip_temp_path, start, end, i + 1,
-                                 audio_path=focus_audio)
-                    finally:
-                        if os.path.exists(focus_path):
-                            os.remove(focus_path)
                     import scene_detection
-                    scene_detection.register_clip(clip_temp_path, start)
+                    if not told:
+                        # Prepared scene probabilities map by source offset,
+                        # which a joined story does not have: it detects its own.
+                        scene_detection.register_clip(clip_temp_path, start)
 
                     # Layer order: the canonical reframe stays CLEAN, the hook
                     # is a derived hooked_ file, captions go last on top of
@@ -4045,20 +4091,19 @@ if __name__ == '__main__':
                     # The hook was written from the transcript alone. When the
                     # render put this clip's meaning on the screen, rewrite hook
                     # and title from three of its frames BEFORE burning them.
-                    if success and hook_grounding.wanted(clip['layout_ranges'], end - start):
-                        hook_grounding.reground(clip_final_path, clip, transcript, start, end)
+                    # The timeline the hook and captions are laid on: the
+                    # source's, or for a joined story its pieces back to back.
+                    words, w_start, w_end = transcript, start, end
+                    if told:
+                        words, w_start, w_end = story_timeline(clip, transcript)
+                    if success and hook_grounding.wanted(clip['layout_ranges'], w_end - w_start):
+                        hook_grounding.reground(clip_final_path, clip, words, w_start, w_end)
                     captioned = None
                     # Pro mode replaces the file the hook and the captions go
                     # on, and the timeline they are laid on (its cuts); the
                     # canonical reframe stays, it is the clip's normal mode.
-                    base_path, words, w_start, w_end = clip_final_path, transcript, start, end
-                    # A story tightened with jump cuts (story_finder): its
-                    # pieces joined from the full story just rendered. Pro
-                    # mode re-edits a continuous clip, so a cut story skips it.
-                    told = story_cut(clip_final_path, clip, transcript) if success else None
-                    if told:
-                        deliver_path = base_path = told[0]
-                        words, w_start, w_end = told[1:]
+                    # A story already cut to its pieces is left as it is.
+                    base_path = clip_final_path
                     pro = pro_clip(clip_final_path, clip, transcript) if success and not told else None
                     cap_style = None
                     if pro:
@@ -4099,7 +4144,7 @@ if __name__ == '__main__':
                         # A pro-mode recipe drops silences: its length is its own.
                         clip['qc'] = clip_quality_report(
                             served, clip_final_path, output_format,
-                            None if clip.get('recipe') else end - start,
+                            (None if clip.get('recipe') and not told else w_end - w_start),
                             # A source without sound gives clips without sound:
                             # that is not a broken render.
                             expect_audio=_cut_has_audio(clip_temp_path))

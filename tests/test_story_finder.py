@@ -366,40 +366,61 @@ def test_story_clips_end_to_end_with_a_fake_model(monkeypatch):
     assert out["cost_analysis"]["model"] == "gemini-3.6-flash"
 
 
-def test_story_cut_joins_pieces_like_an_editor_trim(monkeypatch, tmp_path):
+def test_story_timeline_records_the_pieces_like_an_editor_trim():
     import main
-    import recut
-    clip_path = tmp_path / "v_clip_1.mp4"
-    clip_path.write_bytes(b"x")
-    calls = []
-
-    def fake_concat(src, segments, out, workdir, runner=None, audio_processed=False):
-        calls.append((src, segments, audio_processed))
-        open(out, "wb").write(b"joined")
-        return out
-    monkeypatch.setattr(recut, "run_cut_concat", fake_concat)
     clip = {"start": 100.0, "end": 160.0,
-            "story_pieces": [{"start": 100.0, "end": 120.0}, {"start": 140.0, "end": 160.0}],
-            "layout_ranges": [{"start": 0.0, "end": 60.0, "layout": "SPLIT"}]}
+            "story_pieces": [{"start": 100.0, "end": 120.0}, {"start": 140.0, "end": 160.0}]}
     transcript = {"segments": [{"words": [
         {"word": " a", "start": 101.0, "end": 102.0},
         {"word": " cut", "start": 130.0, "end": 131.0},
         {"word": " b", "start": 141.0, "end": 142.0}]}]}
-    path, words, w0, w1 = main.story_cut(str(clip_path), clip, transcript)
-    assert os.path.basename(path).startswith("recut_") and path.endswith("v_clip_1.mp4")
-    assert calls[0][1] == [{"start": 0.0, "end": 20.0}, {"start": 40.0, "end": 60.0}]
-    assert calls[0][2] is True
+    words, w0, w1 = main.story_timeline(clip, transcript)
     assert (w0, w1) == (0.0, 40.0)
-    spoken = [w["word"].strip() for s in words["segments"] for w in s["words"]]
-    assert spoken == ["a", "b"]                       # the cut word is gone
+    spoken = [(w["word"].strip(), w["start"]) for s in words["segments"] for w in s["words"]]
+    assert spoken == [("a", 1.0), ("b", 21.0)]          # the cut word is gone
     assert clip["recipe"]["segments"] == clip["story_pieces"]
-    assert clip["recipe"]["canonical_range"] == {"start": 100.0, "end": 160.0}
-    assert [r["end"] for r in clip["layout_ranges"]] == [20.0, 40.0]
-    # One piece, or a failed cut: nothing to join, the full story ships.
-    assert main.story_cut(str(clip_path), {"start": 0, "end": 30,
-                                           "story_pieces": [{"start": 0, "end": 30}]}, {}) is None
-    monkeypatch.setattr(recut, "run_cut_concat", lambda *a, **k: (_ for _ in ()).throw(OSError("x")))
-    assert main.story_cut(str(clip_path), dict(clip), transcript) is None
+    # The clean file starts with the first piece: the editor's fast path is
+    # only right inside it.
+    assert clip["recipe"]["canonical_range"] == {"start": 100.0, "end": 120.0}
+
+
+def _has_ffmpeg():
+    import shutil
+    return shutil.which("ffmpeg") and shutil.which("ffprobe")
+
+
+@pytest.mark.skipif(not _has_ffmpeg(), reason="needs ffmpeg")
+def test_cut_story_joins_source_pieces_without_another_video_encode(tmp_path, monkeypatch):
+    import json
+    import subprocess
+
+    import main
+    import voice_focus
+    monkeypatch.setenv("FFMPEG_ENCODER", "x264")
+    monkeypatch.setattr(voice_focus, "prepare", lambda *a: (None, {"mode": "off", "applied": False}))
+    src = tmp_path / "src.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=30",
+                    "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", "8",
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(src)],
+                   check=True)
+    encodes = []
+    real_cut = main.cut_clip
+
+    def counting_cut(*a, **k):
+        encodes.append(a[2:4])
+        return real_cut(*a, **k)
+    monkeypatch.setattr(main, "cut_clip", counting_cut)
+    out = tmp_path / "story.mp4"
+    report = main.cut_story(str(src), str(out), [{"start": 0.5, "end": 2.5}, {"start": 5.0, "end": 7.0}],
+                            1, str(tmp_path))
+    assert encodes == [(0.5, 2.5), (5.0, 7.0)]          # one source cut per piece, nothing else
+    probe = json.loads(subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration:stream=codec_type",
+         "-of", "json", str(out)], capture_output=True, text=True).stdout)
+    assert abs(float(probe["format"]["duration"]) - 4.0) < 0.3
+    assert {s["codec_type"] for s in probe["streams"]} == {"video", "audio"}
+    assert report == {"mode": "off", "applied": False}
+    assert not [p for p in os.listdir(tmp_path) if p.startswith(".story_")]   # parts cleaned up
 
 
 def test_api_and_config_carry_the_switch():
